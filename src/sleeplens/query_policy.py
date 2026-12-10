@@ -9,6 +9,7 @@ from sleeplens.application_dialogue import application_dialogue_kind, product_fi
 from sleeplens.date_resolution import explicit_period
 from sleeplens.experience_context import feedback_fields
 from sleeplens.product_rules import asks_blank_or_zero
+from sleeplens.relevance import asks_cause
 from sleeplens.reply_policy import named_stage_metrics
 
 
@@ -31,6 +32,21 @@ def about_own_sleep(text):
             re.search(r"\b(?:i|i'm|i've|my)\b.{0,45}\b(?:sleep|sleeping|slept|wake|waking|woke|awake|rest(?:ed)?|nights?|bedtime)\b", text)
             or re.search(r"\b(?:sleep|night|waking up|wak(?:e|ing) (?:up )?(?:once|twice|\w+ times))\b.{0,45}\b(?:i|my|me|last night|this week|lately)\b", text)
             or re.search(r"\bwas (?:last|that|this) night\b|\bmy\b.{0,40}\bsleep quality\b|\bmy (?:data|numbers|stats|results)\b|\b(?:worst|best|shortest|longest) (?:night|sleep)\b|\bwaking up (?:once|twice|\w+ times)\b", text))))
+
+
+def answer_subject(text, previous, followup):
+    """Name a profile the user talks about from the outside, or None for "you".
+
+    "Was P03's night short?" is about P03; "I'm P03, how did I sleep?" is not.
+    A follow-up such as "and the REM?" keeps the previous subject.
+    """
+    named = re.search(r"(?<![a-z0-9])p0[123](?![a-z0-9])", text)
+    if named:
+        own = re.search(r"(?:我是|我就是|我的档案是|\bi am|\bi'm|\bmy profile is)\s*" + named.group(), text)
+        return None if own else named.group().upper()
+    if followup and not re.search(r"我|\b(?:i|i'm|my|me)\b", text):
+        return previous.get("subject")
+    return None
 
 
 def asks_why(text):
@@ -60,6 +76,7 @@ class QueryPlan:
     personal_assessment: bool = False
     wants_improvement: bool = False
     exact_values: bool = False
+    subject: str | None = None
     wants_analysis: bool = False
     sleep_overview: bool = False
     unavailable_measurement: str | None = None
@@ -201,6 +218,8 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         r"(?:这周|本周|上周).{0,6}睡得.{0,4}(?:如何|怎么样|怎样)|"
         r"how (?:was|is|has|did).{0,20}(?:sleep|slept)|sleep (?:overview|summary)", text)) or
         (analysis_request and not requested_detail_metrics(text)))
+    overview = overview or bool(explicit and not knowledge_only and not requested_detail_metrics(text) and re.search(
+        r"(?:睡|那晚|这晚|那天|情况).{0,4}(?:怎么样|如何|咋样)|\bhow (?:was|were|is) (?:it|that|the night|things|my night)\b|\bhow did (?:it|that|the night) go\b", text))
     if overview:
         record = True
         topics.update({"duration", "quality"})
@@ -233,7 +252,8 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     detail_personal = bool(profile or explicit or (followup and previous.get("resolved_period")) or re.search(r"我|所选|这周|本周|上周|最近|近[一1]周|\bmy\b|\bselected\b|\bthis week\b|\blast week\b", text))
     interpretation = analysis_request or bool(re.search(r"正常|健康|够不够|够吗|才够|太少|偏少|太多|多吗|少吗|算多|算少|频繁|不足|越多越好|好吗|好不好|准确|靠谱吗|是否可靠|影响|(?:算|是|是否).{0,4}失眠|\bnormal\b|\bhealthy\b|\benough\b|too (?:little|much)|a lot|frequent|accurate|reliable|insomnia", text))
     personal_question = not knowledge_only and not definition and about_own_sleep(text)
-    own_sleep_why = personal_question and asks_why(text)
+    own_sleep_why = not knowledge_only and not definition and (
+        (personal_question and asks_why(text)) or asks_cause(text, past_night=bool(explicit and date_source != "tonight_waking_date")))
     if own_sleep_why or (personal_question and not baseline_spans and re.search(
             r"要紧|严重|有问题吗|担心|越来越|最[差好]|"
             r"\b(?:good|well|bad|badly|poor|poorly|okay|ok|fine|worr(?:y|ied)|concern(?:ed|ing)?|serious|a problem|better|worse|worst|best)\b", text)):
@@ -281,6 +301,8 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             topics.add("night_waking")
         if advice:
             topics.add("general_advice")
+    if own_sleep_why and task in {"conversation", "health", "records"}:
+        task = "combined"  # A cause needs both what happened and what is known.
     elif task == "conversation" and re.search(r"睡|失眠|熬夜|\b(?:sleep|sleeping|insomnia|awake|nap)", text) and re.search(
             r"吗|什么|怎么|多少|多久|为什么|[?？]|^\s*(?:how|what|why|when|is|are|does|do|can|should)\b", text):
         task = "health"  # A general sleep question still needs a source.
@@ -419,6 +441,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
                      no_coffee=no_coffee, caffeine_question=caffeine_question,
                      profile_id=profile.group().upper() if profile else (previous.get("profile_id") if followup and not knowledge_only else None), period=period,
                      compare_previous=comparison,
+                     subject=answer_subject(text, previous, followup),
                      exact_values=bool(re.search(r"精确|准确(?:的)?(?:数|差|分钟|时长)|确切|具体(?:差|多少|数)|\bexact(?:ly)?\b|\bprecise(?:ly)?\b", text)),
                      brief=bool(re.search(r"一句话|简短|简单说|one sentence|brief|short answer", text)) and not recap,
                      followup=followup, unsupported_window=unsupported, focus_citations=focus,

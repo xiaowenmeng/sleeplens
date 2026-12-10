@@ -1,0 +1,326 @@
+"""What was asked, answered and looked up in this conversation.
+
+Questions about the conversation itself ("who was that for?", "what did you
+just say?", "which of the two slept longer?") are answered from this ledger, so
+they are exact and need no model call. It lives only in the current session and
+is cleared with it; nothing is saved between visits.
+"""
+
+import re
+from dataclasses import dataclass, field
+
+from sleeplens.judgment import _read, _show
+from sleeplens.presentation import friendly_date, friendly_range
+
+
+MAX_ENTRIES = 30
+_PROFILE = re.compile(r"(?<![a-z0-9])p0[123](?![a-z0-9])", re.I)
+# Question wording -> measure. The more specific wording comes first.
+_MEASURES = {
+    "wake_time": r"醒来(?:的)?(?:时间|时刻)|[醒起](?:得|来得)?(?:更|比较|最)?(?:早|晚)|\bwake-?(?: ?up)? time\b|\b(?:wake|woke)(?: up)? (?:\w+ )?(?:at|earlier|later)\b|\bwhat time .{0,20}\bw(?:ake|oke)\b",
+    "sleep_onset": r"入睡|睡着|睡得?(?:更|比较|最)?(?:早|晚)|\b(?:fell|fall|falling) asleep\b|\bsleep onset\b",
+    "awakenings": r"夜醒|醒(?:来|了)?(?:的)?(?:次数|几次|得?更?[多少])|\bawakenings?\b|\bwoke\b|\bwake(?:-?ups?)?\b",
+    "awake": r"清醒|\bawake\b",
+    "deep": r"深睡|\bdeep\b",
+    "light": r"浅睡|\blight\b",
+    "rem": r"(?<![a-z])rem(?![a-z])|快速眼动",
+    "duration": r"睡(?:了|得)?(?:更|比较)?(?:多久|时长|多|久|少|长|短)|睡眠时[长间]|\bslept\b|\bduration\b|\bhow (?:long|much|many hours)\b.{0,20}\bsleep\b",
+}
+_IT = r"(?:that|this|it|those|these)"
+_VALUE = r"(?:number|figure|value|count|result|answer|data|info(?:rmation)?|record|duration|total|time|percentage|awakenings?(?: count)?)"
+# "that", "the number", "the awakening count you just gave"
+_SAID = r"(?:that|this|it|the) (?:\w+ ){0,3}?" + _VALUE
+_YOU_SAID = r"(?:you(?:'ve| have)? (?:just )?(?:gave|given|said|told|showed|shown|mentioned|reported)|(?:did you (?:just )?|you just )(?:give|say|tell|show|mention|report)|are you talking about|(?:do|did) you mean)"
+_WHICH = r"(?:whose(?: \w+){0,2}|(?:which|what) (?:profile|person|user|date|day|night|waking date|sleep)(?:(?: and|,) (?:which |what )?(?:profile|person|date|day|night|waking date))?|who)"
+_ZH_REF = r"(?:(?:你)?(?:刚才|刚刚|刚|前面|上面|之前)(?:说|给|讲|查|提到)?(?:的|了)?(?:那个|这个)?|你(?:说|给)的(?:那个|这个)?|[那这](?!些)个?)"
+_ZH_WHO = r"(?:谁|哪个(?:人|档案|用户)|哪一?[天晚]|什么(?:时候|日期))"
+_MORE_EN = r"(?:longer|shorter|more|less|fewer|earlier|later|most|least|longest|shortest|better)"
+_END = r"\s*[?？!！.。]*\s*$"
+
+# The first kind that matches wins.
+_KINDS = (
+    ("first_question", r"我?(?:第一个|最开始|一开始)(?:问|的?问题).{0,6}什么|\bfirst (?:thing|question)\b.{0,12}\bi\b.{0,6}\bask|\bwhat did i ask(?: you)? first\b|\bmy first question\b"),
+    ("last_question", r"我(?:刚才|刚刚|刚|上一个|上次)的?(?:问题|问).{0,6}什么|\bwhat did i (?:just )?ask(?: you)?(?: just now| before)?" + _END + r"|\bwhat was my (?:last |previous )?question\b"),
+    ("compare", r"(?:这|那)?(?:两个|俩|两人|两位|两晚|两者).{0,14}(?:更|比较|一样)(?:多|少|久|长|短|早|晚|吗)?|(?:谁|哪个(?:人|档案)?)(?:睡|醒|入睡|起|的).{0,8}(?:更|比较)(?:多|少|久|长|短|早|晚)|"
+                r"\b(?:which|who) (?:one |profile |person |night )?(?:of (?:the |those |them |these )?(?:two|both|them)\b.{0,30}\b" + _MORE_EN + r"|(?:slept|woke|fell|had|got|was) (?:\w+ ){0,3}?" + _MORE_EN + r")\b|\bcompare (?:those|these|them|the two|both)\b(?: (?:two|nights?|profiles?|people))?" + _END +
+                r"|p0[123].{0,25}(?:\b(?:or|than|and|vs)\b|和|跟|比|还是).{0,12}p0[123](?=.*(?:更|谁))|\b" + _MORE_EN + r"\b.{0,25}p0[123].{0,8}\b(?:or|than)\b.{0,4}p0[123]|p0[123].{0,8}\b(?:or|and)\b.{0,4}p0[123].{0,30}\b" + _MORE_EN + r"\b|p0[123].{0,25}\b" + _MORE_EN + r" than\b.{0,4}p0[123]"),
+    ("source", r"(?:" + _ZH_REF + r"|你的?)(?:数字|数据|数值|结果|答案|结论|次数|时长)?.{0,4}(?:哪来|哪里来|从哪|哪儿来|怎么(?:来|得)|来自|(?:有)?什么(?:依据|根据)|依据是?什么)|\bwhere (?:did|do) you (?:get|take|find) (?:" + _IT + "|" + _SAID + r")\b|\bwhere (?:does|did|is|do) (?:" + _SAID + "|" + _IT + r") (?:come |came )?from\b|\bhow do you know (?:that|this)" + _END),
+    ("scope", _ZH_REF + r".{0,14}(?:是|属于|指的是|说的是|对应).{0,3}(?:" + _ZH_WHO + r"|p0[123])|^\s*(?:是|这是|那是)" + _ZH_WHO + r"的?(?:数据|记录|次数|结果)?[呀啊呢]?" + _END + "|"
+              r"\b" + _WHICH + r"\b.{0,60}\b" + _YOU_SAID + r"\b|\b(?!what da(?:y|te) is (?:it|this|today)\b)" + _WHICH + r" (?:was|were|is|are|does|did|do) (?:" + _SAID + "|" + _IT + r")(?: (?:for|about|from|of|on|belong to|refer to|cover|relate to|come from))*" + _END +
+              r"|^\s*(?:for |on )?(?:which|what) (?:profile|person|date|night|day)(?: (?:and|or) (?:which |what )?(?:profile|person|date|night|day))?" + _END +
+              r"|\b(?:was|were|is|are) (?:" + _SAID + "|" + _IT + r") (?:for |about |from )?(?:p0[123]|last night|yesterday)\b"),
+    ("certain", r"^\s*(?:你)?(?:真的)?(?:确定|肯定|没错|没看错|没搞错)(?:吗|么|吧)?" + _END + r"|^\s*(?:请)?(?:再|重新)(?:帮我)?(?:确认|核对|检查|查)(?:一下|一遍|一次)?" + _END + r"|\b(?:are|r) (?:you|u) (?:really |absolutely |quite |100% )?(?:sure|certain)(?: about (?:that|this|it))?" + _END + r"|\b(?:double[- ]?check|check) (?:that|it|this)?(?: again)?" + _END + r"|\bis (?:that|this) (?:right|correct|accurate|true)" + _END),
+    ("repeat", r"你?(?:刚才|刚刚|前面|上面|之前)(?:都)?(?:说|讲|回答)(?:了|的)?(?:是)?(?:什么|啥)|再(?:说|讲)一(?:遍|次)|重复一?(?:下|遍)|\bwhat did you (?:just )?(?:say|tell me)\b(?! (?:to|i should))|\b(?:say|repeat) (?:that|it|" + _SAID + r"|your (?:last )?answer)(?: again)?" + _END + r"|\bcome again" + _END + r"|\bwhat was that (?:again|" + _VALUE + r")\b|\bwhat was " + _SAID + r" (?:again|" + _YOU_SAID + ")"),
+)
+# Talks about an earlier reply, in wording none of the kinds above cover.
+_REFERS_BACK = re.compile(r"你(?:刚才|刚刚|刚|前面|之前)?(?:说|给|讲|提到)(?:过|的|了)|刚才(?:的|那)|\b" + _YOU_SAID + r"\b|\byour (?:last|previous|earlier) (?:answer|reply|message)\b", re.I)
+
+
+# "Is that normal?" names no measure; the previous answer does.
+_VAGUE_JUDGMENT = re.compile(
+    r"^\s*(?:(?:so|and|but|hmm|ok|okay),? )*(?:is|was|isn't|wasn't) (?:that|this|it) (?:really |considered |pretty |quite |all |still )?"
+    r"(?:normal|typical|usual|unusual|abnormal|enough|healthy|okay|ok|good|bad|concerning|worrying|too (?:much|little|many|few|long|short|late|early|often)|a lot|high|low)(?: or not| though)?" + _END +
+    r"|^\s*(?:那|所以)?(?:这|那|这样|那样|这个|那个)?(?:数字|次数|结果)?(?:算|是|还)?(?:不算|不是)?(?:太|偏|很|比较)?(?:正常|异常|够|足够|达标|多|少|高|低|好|频繁|健康)(?:不够|不正常)?(?:了)?(?:吗|么|嘛)" + _END, re.I)
+_MEASURE_NAMES = {
+    "wake_time": ("醒来时间", "wake-up time"), "sleep_onset": ("入睡时间", "sleep onset"), "awakenings": ("夜醒次数", "awakenings"),
+    "awake": ("夜里清醒时间", "time awake"), "deep": ("深睡", "deep sleep"), "light": ("浅睡", "light sleep"),
+    "rem": ("快速眼动睡眠", "REM sleep"), "duration": ("睡眠时长", "sleep duration")}
+
+
+@dataclass
+class Entry:
+    turn: int
+    question: str
+    answer: str
+    language: str
+    record: dict | None = None  # The looked-up record behind the answer.
+    lookup_only: bool = False  # The answer only states recorded values.
+    recalled: bool = False  # The reply only looked back, or gave no answer.
+    meaning: str = ""  # The question with "that" spelled out.
+    private: bool = False  # A safety reply; never copied into later prompts.
+
+    @property
+    def profile(self):
+        return (self.record or {}).get("profile_id")
+
+    @property
+    def scope(self):
+        period = (self.record or {}).get("period") or {}
+        return self.profile, period.get("start_date"), period.get("end_date")
+
+
+def _plain(text):
+    return re.sub(r"\s*\[[BH]\d+:[A-Za-z0-9_-]+\]", "", text or "").strip()
+
+
+def _measure(text):
+    return next((name for name, pattern in _MEASURES.items() if re.search(pattern, text, re.I)), None)
+
+
+def recall_kind(question):
+    """Which kind of question about the conversation this is, or None."""
+    if len(question) > 160:
+        return None
+    return next((kind for kind, pattern in _KINDS if re.search(pattern, question, re.I)), None)
+
+
+def _when(start, end, today, language):
+    zh = language == "Chinese"
+    if start != end:
+        return friendly_range(start, end, language)
+    night = f"{friendly_date(start, language)}醒来的那一晚" if zh else f"the night ending {friendly_date(start, language)}"
+    return night + (("（昨晚）" if zh else " (last night)") if start == today else "")
+
+
+@dataclass
+class ConversationMemory:
+    entries: list = field(default_factory=list)
+
+    def add(self, **details):
+        details["answer"] = _plain(details["answer"])
+        self.entries.append(Entry(**details))
+        del self.entries[:-MAX_ENTRIES]
+
+    def _answers(self):
+        """Substantive replies, newest first."""
+        return [entry for entry in reversed(self.entries) if not entry.recalled]
+
+    def _pointed_at(self, question):
+        """The looked-up answer the user means: by profile or measure, else the latest."""
+        found = [entry for entry in self._answers() if entry.record]
+        named = {name.upper() for name in _PROFILE.findall(question)}
+        # "Was that for P01?" asks about the latest answer; it does not name one.
+        if len(named) == 1 and recall_kind(question) != "scope":
+            found = [entry for entry in found if entry.profile in named]
+        measure = _measure(question)
+        if measure:
+            about = [entry for entry in found if re.search(_MEASURES[measure], entry.question + " " + entry.answer, re.I)]
+            found = about or found
+        return found[0] if found else None
+
+    def record_for(self, question):
+        """(record, name to use) for the earlier record meant by "and P01 again?" or "the count you just gave"."""
+        named = {name.upper() for name in _PROFILE.findall(question)}
+        refers_back = _REFERS_BACK.search(question)
+        if len(named) > 1 or not (refers_back or (named and re.search(r"再|刚才|刚刚|前面|\bagain\b", question, re.I))):
+            return None
+        entry = self._pointed_at(question)
+        if not entry:
+            return None
+        return entry.record, entry.profile if named or _PROFILE.search(entry.meaning or entry.question) else None
+
+    def spell_out(self, question):
+        """Say what "that" is, when "is that normal?" follows one measure."""
+        entry = next(iter(self._answers()), None)
+        if not _VAGUE_JUDGMENT.search(question) or not entry or not entry.record:
+            return question
+        named = [name for name, pattern in _MEASURES.items() if re.search(pattern, entry.meaning or entry.question, re.I)]
+        if not named:
+            return question
+        zh = bool(re.search(r"[\u4e00-\u9fff]", question))
+        label = _MEASURE_NAMES[named[0]][0 if zh else 1]
+        theirs = bool(_PROFILE.search(entry.meaning or entry.question))
+        owner = (f"{entry.profile}的" if zh else f"{entry.profile}'s ") if theirs else "我的" if zh else "my "
+        _, start, end = entry.scope
+        when = (start if start == end else f"{start}至{end}") if zh else (f"on {start}" if start == end else f"from {start} to {end}")
+        # One sentence, so it is read like any question that names its measure.
+        if zh:
+            rest = re.sub(r"^\s*(?:那|所以)?(?:这样|那样|这个|那个|这|那)?(?:数字|次数|结果)?", "", question, count=1).strip()
+            return f"{when} {owner}{label}{rest}"
+        return re.sub(r"\b(?:that|this|it)\b", f"{owner}{label} {when}", question, count=1, flags=re.I).strip()
+
+    def ledger(self, before_turn):
+        """Compact recap of turns the model no longer receives in full."""
+        lines = []
+        for entry in self.entries:
+            if entry.turn >= before_turn or entry.recalled or entry.private:
+                continue
+            profile, start, end = entry.scope
+            lines.append({"turn": entry.turn, "asked": entry.question[:160], "answered": entry.answer[:240],
+                          **({"profile": profile, "waking_dates": [start, end]} if profile else {})})
+        return lines[-10:]
+
+    def answer(self, question, language, *, today, confirm=None):
+        """(kind, text) from memory, or None when the question is something else."""
+        kind = recall_kind(question)
+        if not kind or not self.entries:
+            return None
+        text = getattr(self, "_" + kind)(question, language, today, confirm)
+        return (kind, text) if text else None
+
+    def describe(self, question, language, today):
+        """What was said and which record it came from, for any other wording."""
+        if not _REFERS_BACK.search(question):
+            return None
+        entry = self._pointed_at(question) or next(iter(self._answers()), None)
+        if not entry:
+            return None
+        text = f"我刚才说的是：{entry.answer}" if language == "Chinese" else f"What I said was: {entry.answer}"
+        if entry.record:
+            text += "\n\n" + self._belongs(entry, language, today)
+        return text
+
+    def _belongs(self, entry, language, today):
+        profile, start, end = entry.scope
+        when = _when(start, end, today, language)
+        return f"这是{profile}的记录，{when}。" if language == "Chinese" else f"That was {profile}, for {when}."
+
+    def _first_question(self, question, language, today, confirm):
+        entry = self.entries[0]
+        if entry.private:
+            return None
+        if entry.turn != 1:
+            return (f"更早的我已经看不到了，我还记得的最早一个问题是：“{entry.question}”" if language == "Chinese" else
+                    f"I no longer have the very start of our chat. The earliest question I still have is: \"{entry.question}\"")
+        return f"你一开始问的是：“{entry.question}”" if language == "Chinese" else f"You started by asking: \"{entry.question}\""
+
+    def _last_question(self, question, language, today, confirm):
+        entry = self.entries[-1]
+        if entry.private:
+            return None
+        return f"你刚才问的是：“{entry.question}”" if language == "Chinese" else f"You just asked: \"{entry.question}\""
+
+    def _repeat(self, question, language, today, confirm):
+        entry = self._pointed_at(question) if _measure(question) or _PROFILE.search(question) else next(iter(self._answers()), None)
+        if not entry or entry.language != language:
+            return None  # The model can restate it in the other language.
+        return f"我刚才说的是：{entry.answer}" if language == "Chinese" else f"I said: {entry.answer}"
+
+    def _latest_lookup(self, question):
+        """The record behind "that", unless the last answer used none."""
+        latest = next(iter(self._answers()), None)
+        return self._pointed_at(question) if _measure(question) or (latest and latest.record) else None
+
+    def _source(self, question, language, today, confirm):
+        entry = self._latest_lookup(question)
+        if not entry or not entry.lookup_only:
+            return None
+        profile, start, end = entry.scope
+        when = _when(start, end, today, language)
+        return (f"来自{profile}的睡眠记录，{when}。" if language == "Chinese" else
+                f"From {profile}'s sleep record for {when}.")
+
+    def _scope(self, question, language, today, confirm):
+        entry = self._latest_lookup(question)
+        if not entry:
+            return None
+        zh, lead = language == "Chinese", ""
+        profile, start, end = entry.scope
+        named = {name.upper() for name in _PROFILE.findall(question)}
+        yes_no = re.search(r"吗|是不是|^\s*(?:so |and |wait,? )?(?:was|were|is|are)\b", question, re.I)
+        checks = [profile in named] if len(named) == 1 else []
+        if re.search(r"昨晚|\b(?:last night|yesterday)\b", question, re.I):
+            checks.append(start == end == today)
+        if yes_no and checks:
+            lead = ("对，" if zh else "Yes. ") if all(checks) else ("不是，" if zh else "No. ")
+        return lead + self._belongs(entry, language, today)
+
+    def _certain(self, question, language, today, confirm):
+        entry = next(iter(self._answers()), None)
+        if not entry or not entry.record or not entry.lookup_only or not confirm or not confirm(entry.record):
+            return None
+        if entry.language != language:
+            return ("确定，我又核对了一遍记录，结果一样。" if language == "Chinese" else
+                    "Yes. I checked the record again and it's the same. ") + self._belongs(entry, language, today)
+        return (f"确定，我又核对了一遍记录，结果一样：{entry.answer}" if language == "Chinese" else
+                f"Yes. I checked the record again and it's the same: {entry.answer}")
+
+    def _compare(self, question, language, today, confirm):
+        """Compare two looked-up nights on the measure asked about."""
+        seen, records = set(), []
+        named = {name.upper() for name in _PROFILE.findall(question)}
+        for entry in self._answers():
+            profile, start, end = entry.scope
+            if not profile or start != end or entry.scope in seen or (named and profile not in named):
+                continue
+            if len(named) == 2 and any(profile == record["profile_id"] for record in records):
+                continue
+            seen.add(entry.scope)
+            records.append(entry.record)
+        if len(records) < 2 or len(named) == 1 or len(named) > 2:
+            return None
+        zh = language == "Chinese"
+        measure = _measure(question)
+        if measure is None or re.search(r"\bbetter\b|更好", question, re.I):
+            return None  # "Better" needs judgment, not arithmetic.
+        values = []
+        for record in reversed(records[:2]):  # Oldest first, as the user saw them.
+            row = next((row for row in record["daily_records"]["current"] if row["record_date"] == record["period"]["start_date"]), None)
+            value = _read(measure, row) if row else None
+            if value is None:
+                return None
+            values.append((record, value))
+        (first, a), (second, b) = values
+        same_night = first["period"] == second["period"]
+        same_person = first["profile_id"] == second["profile_id"]
+
+        def name(record):
+            night = friendly_date(record["period"]["start_date"], language)
+            if same_night:
+                return record["profile_id"]
+            if same_person:
+                return f"{night}醒来的那晚" if zh else f"the night ending {night}"
+            return f"{record['profile_id']}（{night}）" if zh else f"{record['profile_id']} ({night})"
+
+        def shown(value):
+            return f"{value:g} awakening{'' if value == 1 else 's'}" if measure == "awakenings" and not zh else _show(measure, value, language)
+
+        if measure in {"deep", "rem"}:  # Shares are what is compared, so show shares.
+            shown_a, shown_b = (f"{value:.1f}%" + ("" if zh else " of sleep") for value in (a, b))
+        else:
+            shown_a, shown_b = shown(a), shown(b)
+        when = _when(first["period"]["start_date"], first["period"]["start_date"], today, language)
+        nights = (f"都是{when}的记录。" if zh else f" Both are for {when}.") if same_night else ""
+        if shown_a == shown_b:
+            return (f"一样，{name(first)}和{name(second)}都是{shown_a}。{nights}" if zh else
+                    f"They're the same: {shown_a} for both {name(first)} and {name(second)}.{nights}")
+        low = re.search(r"更?(?:少|短|早)|\b(?:less|shorter|fewer|earlier|shortest|least)\b", question, re.I)
+        ordered = [(first, shown_a), (second, shown_b)]
+        if (a > b) == bool(low):
+            ordered.reverse()
+        (top, top_shown), (other, other_shown) = ordered
+        lead = name(top)
+        if not zh:
+            lead = lead[0].upper() + lead[1:]
+        return (f"{lead}，{top_shown}；{name(other)}是{other_shown}。{nights}" if zh else
+                f"{lead}, with {top_shown}, compared with {other_shown} for {name(other)}.{nights}")

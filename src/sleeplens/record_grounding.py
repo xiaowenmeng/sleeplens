@@ -31,7 +31,7 @@ FIELD_TERMS = {
     "deep_sleep_min": r"深睡|deep(?: sleep)?",
     "light_sleep_min": r"浅睡|light(?: sleep)?",
     "rem_sleep_min": r"REM|快速眼动",
-    "awake_min": r"(?:夜间|中途)?清醒|醒着|awake(?: time| duration| minutes)?",
+    "awake_min": r"(?:夜间|中途)?清醒|醒着|awake(?: time| duration| minutes)?|\b(?:was|were) (?:only |just )?up for",
     "night_awakenings": r"夜醒|夜间醒来|中途醒|(?<!清)醒了|awakening(?:s| count)?|woke|wake up",
     "sleep_onset": r"入睡|睡着|sleep onset|fell asleep",
     "wake_time": r"最终醒来|最后醒来|早上醒|醒来(?:时间|时刻)|wake(?:-up)? time|final wak",
@@ -46,6 +46,9 @@ def record_validation_text(text, output):
     This is a line-preserving validation view. The displayed answer is never
     rewritten, and values are never inferred from a neighboring data field.
     """
+    # "7 and a half hours" and "7 hours and a half" are one quantity.
+    text = re.sub(r"\b(\d+) and a half (hours?)\b|\b(\d+) (hours?) and a half\b", lambda m: f"{m[1] or m[3]}.5 {m[2] or m[4]}", text, flags=re.I)
+    text = re.sub(r"(\d+)\s*个半小时", r"\1.5小时", text)
     if not output or not output.get("current") or "|" not in text:
         return text
     lines = text.splitlines()
@@ -223,6 +226,10 @@ def discourse_quantity(text, match):
     if (kind == "nights" and value == 1 and match["unit"] == "天"
             and prefix.endswith(("换", "另")) and re.match(r"\s*(?:查看|查询|看|查|的记录)", suffix)):
         return True  # A proposed different date is not an observed night count.
+    if kind == "nights" and value == 1 and re.match(r"\s*(?:like (?:this|that)|alone|on its own|by itself|isn't|doesn't|won't|can't)\b|(?:这样|而已|说明不了|并不)", suffix, re.I):
+        return True  # "One night like this isn't a big deal" counts nothing.
+    if kind == "nights" and value == 1 and match["number"] in {"一", "one"} and re.search(r"的$|\bjust$|\bonly$", prefix.strip(), re.I) and not re.match(r"\s*(?:有效|记录)", suffix):
+        return True  # "挺平稳的一晚" describes the night.
     if kind == "nights" and prefix.endswith("第") and match["unit"].lower() in {"天", "day", "days"}:
         return True  # "第二天的精神状态" is an ordinal, not a two-day prescription.
     if re.match(r"\s*(?:有效|valid|recorded)", suffix, re.I):
@@ -302,6 +309,13 @@ def supports_measurement(text, match, output, health_evidence=""):
         bounded = _bounded_change(prefix, suffix, sentence_prefix, value, output)
         if bounded is not None:
             return bounded
+    rounded = re.search(r"\b(just over|a little over|over|more than|just under|nearly|almost|under|less than)\s*$|(不到|超过|将近|快|刚过)\s*$", prefix, re.I)
+    if kind == "minutes" and rounded and match["hour_unit"] and not re.search(r"recommend|advis|guid|reference|建议|参考", sentence_prefix + suffix, re.I):
+        # "just over 7 hours", "under six hours": true and close, or not at all.
+        actual = output["current"]["mean_sleep_min"]
+        below = (rounded[1] or "").lower() in {"just under", "nearly", "almost", "under", "less than"} or rounded[2] in {"不到", "将近", "快"}
+        if actual is not None and _field(prefix, kind) in {None, "sleep_min"}:
+            return (actual < value <= actual + 45) if below else (actual - 45 <= value < actual)
     post_comparison = bool(re.match(r"\s*(?:more|less|shorter|longer)\b", suffix, re.I))
     comparative = post_comparison or bool(re.search(r"比|较|差|少|多|增|减|shorter|longer|less|more|difference|change|below|above", prefix, re.I))
     record_scope = re.search(r"前周|前一周|前期|此前|上周|本期|本周|previous|preceding|recorded", prefix + suffix, re.I)
@@ -326,6 +340,19 @@ def supports_measurement(text, match, output, health_evidence=""):
         if re.search(r"多|增|longer|more", prefix + suffix, re.I) and directed_delta < 0:
             return False
         return math.isclose(value if value < 0 else abs(value), delta if value < 0 else abs(delta), abs_tol=_record_tolerance(match))
+    advised = re.search(r"\b(under|below|less than|short of|above|over|more than)\s+(?:the\s+)?(?:recommended\s+|advised\s+)?$|比(?:一般|通常)?(?:的)?(?:建议|推荐|参考)(?:的)?(?:至少)?\s*$", prefix, re.I)
+    if kind == "minutes" and advised:
+        # "under the 7 hours generally advised": true only if the source gives
+        # that lower bound and the record really is on that side of it.
+        actual = output["current"]["mean_sleep_min"]
+        bounds = [measurement(m)[1] for m in QUANTITIES.finditer(health_evidence)
+                  if measurement(m)[0] == "minutes" and duration_signature(m)[2] == "minimum"]
+        if actual is not None and any(math.isclose(value, bound, abs_tol=.051) for bound in bounds):
+            side = (advised[1] or "").lower()
+            if side in {"under", "below", "less than", "short of"} or re.match(r"\s*(?:还|要|更)?(?:少|短|低)", suffix):
+                return actual < value
+            if side or re.match(r"\s*(?:还|要|更)?(?:多|长|高)", suffix):
+                return actual > value
     if kind == "minutes" and re.search(r"(?:低于|短于|高于|长于)\s*$", prefix):
         actual = output["current"]["mean_sleep_min"]
         targets = [measurement(m)[1] for m in QUANTITIES.finditer(health_evidence) if measurement(m)[0] == "minutes"]
@@ -347,7 +374,7 @@ def supports_measurement(text, match, output, health_evidence=""):
                    not (re.search(r"少|低|below|shorter", prefix, re.I) and actual > target) and
                    not (re.search(r"多|高|above|longer", prefix, re.I) and actual < target) for target in targets)
     target_prefix = re.split(r"这(?:一)?(?:晚|天|周)|当晚|本晚|记录(?:到|显示)|\brecorded\b", prefix, flags=re.I)[-1]
-    if (re.search(r"建议|参考|标准|推荐|至少|应当|必须|需要|recommend|reference|guideline|at least|should|must|required", target_prefix[-40:], re.I)
+    if (re.search(r"建议|参考|标准|推荐|至少|应当|必须|需要(?!担心|留意|注意|在意)|recommend|reference|guideline|at least|should|must|required", target_prefix[-40:], re.I)
             or re.match(r"\s*(?:的)?(?:一般)?(?:参考|建议|标准)", suffix)):
         return None  # A record value cannot justify a medical target with the same number.
     field = _field(prefix, kind)
@@ -357,12 +384,15 @@ def supports_measurement(text, match, output, health_evidence=""):
         previous_clause = re.split(r"[。！？\n]", text[:match.start()])[-1]
         if re.search(FIELD_TERMS["night_awakenings"], previous_clause, re.I):
             field = "awake_min"
+    if kind == "minutes" and field in {None, "night_awakenings"} and re.match(r"\s*(?:in total|altogether|all told|overall|in all)\b", suffix, re.I):
+        if re.search(FIELD_TERMS["awake_min"] + "|" + FIELD_TERMS["night_awakenings"], sentence_prefix, re.I):
+            field = "awake_min"
     if kind == "minutes" and re.search(r"三(?:者|项|段).*?(?:合计|相加)|(?:阶段|分期).*(?:合计|相加)", prefix):
         field = "sleep_min"
     for name, pattern in FIELD_TERMS.items():
         if kind == "count" and name != "night_awakenings":
             continue
-        if re.match(r"\s*(?:的)?(?:" + pattern + r")", suffix, re.I):
+        if re.match(r"\s*(?:的)?(?:(?:lying|spent|of being|wide|fully)\s+)?(?:" + pattern + r")", suffix, re.I):
             field = name
             break
     if kind == "percent" and field in {None, "sleep_min"}:
@@ -439,6 +469,12 @@ def supports_measurement(text, match, output, health_evidence=""):
                 values.append(stats.get("mean_" + name))
             else:
                 values.extend(row.get(name) for row in valid)
+    if kind == "minutes" and not dated and fields == ["sleep_min"] and field is None and re.search(
+            r"醒|\b(?:up|woke|wake|waking|awake|wake-ups?)\b", sentence_prefix + suffix, re.I):
+        # "up twice, for 49 minutes altogether": the sentence is about waking.
+        values.extend(row.get("awake_min") for row in valid if len(valid) == 1)
+        if re.search(r"\b(?:nearly|almost|about|around)\s*$|(?:将近|大约|约)\s*$", prefix, re.I) and len(valid) == 1 and valid[0].get("awake_min") and abs(valid[0]["awake_min"] - value) <= 2:
+            return True
     tolerance = _record_tolerance(match) if kind == "percent" or (mean and kind in {"minutes", "count"}) else .051
     if kind == "minutes" and not match["minutes"] and (
             re.search(r"(?:接近|大约|约|approximately|about|nearly|roughly|around)\s*$", prefix, re.I)

@@ -74,18 +74,19 @@ def test_lookup_is_one_sentence_without_health_boundary_or_extra_stage_table(que
     "2026-11-23的深睡占比正常吗？",
     "Was my deep sleep percentage normal on 2026-11-23?",
 ])
-def test_assessment_stops_after_values_current_evidence_limit_and_one_next_step(question):
+def test_assessment_gives_a_sourced_verdict_and_nothing_unrelated(question):
     candidate = ("深睡已经达标。\n\n"
                  "Deep sleep tends to occur earlier in the night, so your deep sleep may reflect your late bedtime.[H6:Pattern]")
     result = ChatSession(Client(evidence(search=True), candidate, candidate)).ask(question, selected_query=DAY)
     text = displayed(result)
     assert "21.2%" in text and "72" in text and "339" in text
-    assert "足够依据" in text or "enough evidence" in text
+    assert text.startswith(("深睡占比挺常见的。", "That looks like a typical share of deep sleep."))
+    assert "10%" in text and "33%" in text
     assert not any(word in text.lower() for word in ["及格线", "universal", "earlier", "bedtime", "may reflect", "浅睡", "light sleep", "rem", "|", "supported part"])
-    assert not result["citation_check"]["references"]
+    assert {r["citation_id"] for r in result["citation_check"]["references"]} == {"H12:StageShares", "H1:Quality"}
     assert result["calculations"] and len(result["calculations"]) == 1
     import re
-    assert len([s for s in re.split(r"。|\.(?!\d)", text) if s.strip()]) <= 3  # Value, general limit, own nights.
+    assert len([s for s in re.split(r"。|\.(?!\d)", re.sub(r"\[[^\]]*\]", "", text)) if s.strip()]) <= 5  # Verdict, value, range, own nights, caveat.
 
 
 @pytest.mark.parametrize("question", [
@@ -188,8 +189,8 @@ def test_independently_requested_definition_survives_beside_limited_assessment()
     result = ChatSession(Client(evidence(search=True), candidate, candidate)).ask(
         "2026-11-23的深睡占比正常吗？另外解释深睡是什么。", selected_query=DAY)
     text = displayed(result)
-    assert "21.2%" in text and "足够依据" in text and "深睡属于非快速" in text
-    assert {r["citation_id"] for r in result["citation_check"]["references"]} == {"H6:NREM"}
+    assert "21.2%" in text and "深睡占比挺常见的" in text and "深睡属于非快速" in text
+    assert {r["citation_id"] for r in result["citation_check"]["references"]} == {"H6:NREM", "H12:StageShares", "H1:Quality"}
 
 
 def test_a_separate_rem_definition_does_not_add_a_rem_percentage():

@@ -238,7 +238,8 @@ def test_verified_daily_results_survive_invalid_model_numbers(monkeypatch):
     empty_health_search(monkeypatch)
     bad = "每天都睡了999分钟。"
     result = ChatSession(Client(lookup(WEEK), bad, bad)).ask("逐夜列出这周睡眠时长", selected_query=WEEK)
-    facts = result["verified_record_facts"]
+    facts = result["answer"]
+    assert result["status"] == "answered"
     assert all(day in facts for day in ["2026年10月19日", "2026年10月22日", "2026年10月25日"])
     assert "999" not in facts
 

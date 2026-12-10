@@ -263,14 +263,13 @@ def test_actual_ui_uses_conversation_language_and_only_real_gap_notices(monkeypa
         answer = "所请求日期没有可用记录，无法解读这天的数据。"
     else:
         args, question = DAY, QUESTION
-        # Deliberately value-only candidate: the heuristic remains observable
-        # in diagnostics without being presented as a failed whole task.
+        # A bare value does not analyze anything, so it is never shown as the analysis.
         answer = "这晚记录睡眠7小时45分钟。"
     if language == "English":
         question = f"Please analyze the sleep record for {args['start_date']}."
         answer = ("There are no usable records for this date, so I cannot interpret it." if missing else
                   "This night recorded 7 hours 45 minutes of sleep.")
-    client = Client(evidence(args, search=False), answer)
+    client = Client(evidence(args, search=False), answer, answer)
     monkeypatch.setattr("sleeplens.dashboard.create_model", lambda: (client, Settings(api_key="offline")))
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=15).run()
     app.chat_input[0].set_value(question).run()
@@ -285,5 +284,6 @@ def test_actual_ui_uses_conversation_language_and_only_real_gap_notices(monkeypa
         assert ("没有可用的睡眠记录" if language == "Chinese" else "no usable sleep record") in shown
         assert turn["reply_policy"]["category"] == "data_missing"
     else:
-        assert turn["answer_validation"]["warnings"][0]["source"] == "heuristic"
+        assert turn["answer_validation"]["fallback"] == "application_overview"
+        assert turn["answer"].startswith("这晚看着挺安稳。" if language == "Chinese" else "It looks like a settled night.")
         assert not turn["record_availability"]["message"]

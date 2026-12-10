@@ -119,7 +119,7 @@ def search_sleep_knowledge(query: str, *, excluded_topics=()) -> dict:
     # passages about whichever broad topic happened to score highest.
     anchors = {"duration": "H1:AdultDuration", "quality": "H1:Quality",
                "deep_sleep": "H6:NREM", "light_sleep": "H6:NREM", "rem_sleep": "H6:REM",
-               "sleep_stages": "H6:NREM", "stage_distribution": "H10:Benchmarks",
+               "sleep_stages": "H6:NREM", "stage_distribution": "H12:StageShares",
                "screens": "H7:EveningLight", "wearables": "H10:Estimates", "circadian": "H7:Clock", "sleep_diary": "H9:Diary",
                "night_waking": "H8:NightWaking"}
     selected = []
@@ -179,7 +179,7 @@ def load_knowledge() -> KnowledgeBundle:
     references = []
     for source in manifest["sources"]:
         # The manifest is repository-owned, never supplied as a tool argument.
-        if source["filename"] not in {"B1.md", "B2.md", *(f"H{number}.md" for number in range(1, 12))}:
+        if source["filename"] not in {"B1.md", "B2.md", *(f"H{number}.md" for number in range(1, 13))}:
             raise ValueError("Unsupported knowledge filename.")
         text = root.joinpath(source["filename"]).read_text(encoding="utf-8")
         sections = re.split(r"^## ([A-Za-z0-9_-]+)\s*$", text, flags=re.MULTILINE)

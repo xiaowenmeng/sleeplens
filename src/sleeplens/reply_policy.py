@@ -9,11 +9,12 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from sleeplens.judgment import judged_measure
 from sleeplens.presentation import friendly_date, friendly_range, night_label, sleep_length
 from sleeplens.risk_screening import normalize, screen
 
 
-POLICY_VERSION = "classified-replies-v3"
+POLICY_VERSION = "classified-replies-v4"
 
 # No location or verified hotline lookup is available in this application.
 # These safety messages deliberately contain no emergency or crisis numbers.
@@ -322,8 +323,8 @@ def named_stage_metrics(text):
     result = []
     ratio = re.search(r"占比|比例|百分比|percentage|percent|proportion|fraction|share", text, re.I)
     for metric, pattern in (("deep", r"深睡|\bdeep[- ]sleep\b"), ("light", r"浅睡|\blight[- ]sleep\b"),
-                            ("rem", r"\brem\b|快速眼动")):
-        if re.search(pattern, text, re.I) or (ratio and re.search(r"\b" + metric + r"\b", text, re.I)):
+                            ("rem", r"(?<![a-z])rem(?![a-z])|快速眼动")):
+        if re.search(pattern, text, re.I) or (ratio and re.search(r"(?<![a-z])" + metric + r"(?![a-z])", text, re.I)):
             result.append(metric)
     return tuple(result)
 
@@ -335,13 +336,18 @@ class StageResponseScope:
     independent_question: str = ""
 
 
+# Words that ask for a judgment of a stage, not just its value.
+_JUDGES = (r"正常|异常|达标|够不够|够吗|太少|太多|太低|太高|偏少|偏多|偏低|偏高|健康|算多|算少|多吗|少吗|高吗|低吗|好吗|好不好|要紧|"
+           r"\b(?:normal|abnormal|enough|healthy|typical|unusual|okay|ok|good|bad|concerning|worrying|worried|a lot)\b|\btoo (?:little|much|low|high|short)\b")
+
+
 def stage_response_scope(question, plan):
     """Bind composition to the actual requested calculation/judgment."""
     if plan.task not in {"records", "combined"} or plan.knowledge_only or plan.wants_improvement:
         return None
     metrics = named_stage_metrics(question)
     ratio = re.search(r"占比|比例|百分比|分布|percentage|percent|proportion|fraction|share|distribution|breakdown", question, re.I)
-    assessment = re.search(r"正常|异常|达标|够不够|太少|偏少|健康|\bnormal\b|\babnormal\b|\benough\b|too (?:little|much)|healthy", question, re.I)
+    assessment = re.search(_JUDGES, question, re.I)
     if not metrics or not (ratio or assessment):
         return None
     independent, requested = [], []
@@ -349,15 +355,26 @@ def stage_response_scope(question, plan):
     for clause in _clauses(question):
         named = named_stage_metrics(clause)
         is_stage_part = named and re.search(
-            r"占比|比例|百分比|分布|正常|异常|达标|够不够|太少|健康|percentage|percent|proportion|distribution|breakdown|normal|enough|healthy", clause, re.I)
+            r"占比|比例|百分比|分布|percentage|percent|proportion|fraction|share|distribution|breakdown|" + _JUDGES, clause, re.I)
         if not is_stage_part:
             independent.append(clause)
         else:
             requested.extend(named)
-            judgment_requested |= bool(re.search(r"正常|异常|达标|够不够|太少|偏少|健康|normal|enough|healthy", clause, re.I))
+            judgment_requested |= bool(re.search(_JUDGES, clause, re.I))
     if not requested:
         return None
     return StageResponseScope("assessment" if judgment_requested else "lookup", tuple(dict.fromkeys(requested)), "；".join(independent))
+
+
+def application_judgment(question, plan):
+    """The single measure ("duration", "awakenings"...) this question asks to judge."""
+    return judged_measure(question, plan) if len(_clauses(question)) == 1 else None
+
+
+def application_composes(question, plan):
+    """Whether the application writes this answer itself once it has the record."""
+    scope = stage_response_scope(question, plan)
+    return bool(application_judgment(question, plan) or (scope and not scope.independent_question))
 
 
 def comparison_available(record):
@@ -448,7 +465,7 @@ def stage_values(plan, record, language):
     return values, sorted(missing), sorted(invalid)
 
 
-def stage_facts(values, language, *, as_of=None):
+def stage_facts(values, language, *, as_of=None, subject=None):
     if not values:
         return ""
     if len(values) == 1:
@@ -460,8 +477,8 @@ def stage_facts(values, language, *, as_of=None):
         else:
             label = night_label(v["waking_date"], language, as_of)
         stage = v["stage"] if v["stage"] == "REM" and language == "Chinese" else "REM sleep" if v["stage"] == "REM" else v["stage"].lower()
-        return (f"{label}，{stage}{v['stage_minutes']:g}分钟，占总睡眠{v['sleep_minutes']:g}分钟的{v['percentage']:.1f}%。" if language == "Chinese" else
-                f"{label}, you got {v['stage_minutes']:g} minutes of {stage} out of {v['sleep_minutes']:g} minutes asleep, which is {v['percentage']:.1f}%.")
+        return (f"{label}，{subject or ''}{'的' if subject and stage == 'REM' else ''}{stage}{' ' if stage == 'REM' else ''}{v['stage_minutes']:g}分钟，占总睡眠{v['sleep_minutes']:g}分钟的{v['percentage']:.1f}%。" if language == "Chinese" else
+                f"{label}, {subject or 'you'} got {v['stage_minutes']:g} minutes of {stage} out of {v['sleep_minutes']:g} minutes asleep, which is {v['percentage']:.1f}%.")
     lines = (["| 醒来日期 | 阶段 | 阶段时长 | 睡眠总时长 | 占比 |", "| --- | --- | --- | --- | --- |"] if language == "Chinese" else
              ["| Waking date | Stage | Stage minutes | Total sleep minutes | Percentage |", "| --- | --- | --- | --- | --- |"])
     lines.extend(f"| {v['waking_date']} | {v['stage']} | {v['stage_minutes']:g} | {v['sleep_minutes']:g} | {v['percentage']:.1f}% |" for v in values)

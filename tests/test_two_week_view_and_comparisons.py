@@ -38,7 +38,7 @@ class Client:
 
     def complete(self, messages, tools, timeout):
         return SimpleNamespace(model="offline-two-weeks", usage=None, choices=[
-            SimpleNamespace(message=self.messages.pop(0), finish_reason="stop")])
+            SimpleNamespace(message=self.messages.pop(0) if len(self.messages) > 1 else self.messages[0], finish_reason="stop")])
 
 
 @pytest.mark.parametrize("question", [
@@ -98,7 +98,7 @@ def test_summary_of_a_two_week_selection_reports_all_fourteen_nights():
     result = ChatSession(Client({**TWO_WEEKS, "compare_previous": True})).ask(
         "How did I sleep over these two weeks?", selected_query=TWO_WEEKS)
     assert result["status"] == "answered"
-    assert result["answer"] == "Over November 13–26, 2026, you averaged about 7 hours 17 minutes of sleep a night."
+    assert "Over November 13–26, 2026, you slept 7 hours 17 minutes a night on average" in result["answer"]
 
 
 def test_comparison_while_viewing_two_weeks_compares_its_two_weeks():

@@ -1,5 +1,5 @@
 {
-  "bundle_version": "sleep-knowledge-v1",
+  "bundle_version": "sleep-knowledge-v2",
   "sources": [
     {
       "source_id": "B1",
@@ -148,7 +148,7 @@
     },
     {
       "source_id": "H6",
-      "title": "NIH/NHLBI ? Sleep Phases and Stages",
+      "title": "NIH/NHLBI · Sleep Phases and Stages",
       "filename": "H6.md",
       "version": "2022-03-24-summary-v1",
       "effective_date": "2022-03-24",
@@ -175,7 +175,7 @@
     },
     {
       "source_id": "H7",
-      "title": "NIH/NHLBI ? Your Sleep/Wake Cycle",
+      "title": "NIH/NHLBI · Your Sleep/Wake Cycle",
       "filename": "H7.md",
       "version": "2022-03-24-summary-v1",
       "effective_date": "2022-03-24",
@@ -196,7 +196,7 @@
     },
     {
       "source_id": "H8",
-      "title": "NIH/NHLBI ? Insomnia Symptoms",
+      "title": "NIH/NHLBI · Insomnia Symptoms",
       "filename": "H8.md",
       "version": "2022-03-24-summary-v1",
       "effective_date": "2022-03-24",
@@ -218,7 +218,7 @@
     },
     {
       "source_id": "H9",
-      "title": "NIH/NHLBI ? Insomnia Diagnosis",
+      "title": "NIH/NHLBI · Insomnia Diagnosis",
       "filename": "H9.md",
       "version": "2022-03-24-summary-v1",
       "effective_date": "2022-03-24",
@@ -239,7 +239,7 @@
     },
     {
       "source_id": "H10",
-      "title": "Google Health ? Sleep Stage Estimates",
+      "title": "Google Health · Sleep Stage Estimates",
       "filename": "H10.md",
       "version": "undated-summary-v1",
       "effective_date": null,
@@ -264,7 +264,7 @@
     },
     {
       "source_id": "H11",
-      "title": "AASM ? Consumer Sleep Technology Position Statement (2018)",
+      "title": "AASM · Consumer Sleep Technology Position Statement (2018)",
       "filename": "H11.md",
       "version": "2018-05-15-summary-v1",
       "effective_date": "2018-05-15",
@@ -276,6 +276,31 @@
         "ClinicalUse": [
           "wearables",
           "help"
+        ]
+      }
+    },
+    {
+      "source_id": "H12",
+      "title": "Boulos et al., Lancet Respiratory Medicine (2019) · Sleep stages in healthy adults",
+      "filename": "H12.md",
+      "version": "2019-06-summary-v1",
+      "effective_date": "2019-06",
+      "checked_at": "2026-12-10",
+      "source_url": "https://omc.ohri.ca/psgnorms/",
+      "synthetic": false,
+      "scope": "Healthy adults aged 20-60 in sleep-laboratory studies; not a target, diagnosis or tracker-specific range",
+      "section_topics": {
+        "StageShares": [
+          "stage_distribution",
+          "deep_sleep",
+          "rem_sleep"
+        ],
+        "StageLimits": [
+          "stage_distribution",
+          "wearables"
+        ],
+        "AwakeTime": [
+          "night_waking"
         ]
       }
     }

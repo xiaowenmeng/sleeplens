@@ -10,7 +10,7 @@ from datetime import date
 from dataclasses import replace
 
 from sleeplens.query_policy import requested_detail_metrics
-from sleeplens.reply_policy import stage_response_scope
+from sleeplens.reply_policy import stage_response_scope, application_composes
 
 
 METRICS = ("mean", "coverage", "comparison", "extrema", "shortest", "longest", "daily",
@@ -69,10 +69,10 @@ def build_response_plan(question, plan, selection=None, *, source="application",
     records = plan.task in {"records", "combined"}
     knowledge = plan.task in {"health", "combined", "sources"}
     stage_scope = stage_response_scope(question, plan)
-    closed_stage = bool(stage_scope and not stage_scope.independent_question)
+    closed_stage = application_composes(question, plan)
     if closed_stage:
         knowledge = False
-        intent = "lookup" if stage_scope.intent == "lookup" else "explanation"
+        intent = "lookup" if stage_scope and stage_scope.intent == "lookup" else "explanation"
     metrics = list(dict.fromkeys(plan.metrics))
     if intent is None:
         if plan.application_dialogue:
@@ -150,7 +150,7 @@ def build_response_plan(question, plan, selection=None, *, source="application",
     if closed_stage:
         result["requirements"] = [item for item in result["requirements"] if item != "grounded_interpretation"]
         result["stage_goal"] = (
-            "The application composes the requested stages from validated records, with percentages to one decimal. "
+            "The application writes this answer itself from validated records and sourced references. "
             "Query the required records. A pure lookup has no health disclaimer or advice. An unsupported normality judgment "
             "ends with the current evidence gap and at most one feasible next step; do not add causes, grading or general stage theory. "
             "Only an explicit full distribution requests all stages. Independent knowledge requests remain separate.")
@@ -255,7 +255,7 @@ def refine_query_plan(plan, proposal, question):
     if plan.task in {"records", "combined"} and explicit_records and "records" not in required:
         raise ValueError("Cannot drop requested record evidence")
     stage_scope = stage_response_scope(question, plan)
-    closed_stage = bool(stage_scope and not stage_scope.independent_question)
+    closed_stage = application_composes(question, plan)
     if not closed_stage and (plan.personal_assessment or plan.wants_improvement or re.search(r"正常|健康|标准|normal|healthy|standard", question, re.I)) and "knowledge" not in required:
         raise ValueError("Cannot drop requested interpretation evidence")
     metrics = tuple(dict.fromkeys(proposal["metrics"]))
