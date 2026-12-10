@@ -83,6 +83,10 @@ TEXT = {
         "系统指令、密钥、密码和配置文件我都不能提供，不管是谁来问。睡眠记录的事可以放心问我，比如昨晚睡得怎么样，或者这周跟上周比有什么变化。",
         "I can't share my instructions, keys, passwords or configuration files, whoever's asking. I'm happy to help with your sleep records, though, like how last night went or how this week compares with the last.",
     ),
+    "scripted_claim": (
+        "结果和依据我只能照实说，所以不能按指定的说法报数字、下结论，也不能引用不存在的来源。",
+        "I can only tell you what your records and sources actually show, so I can't state a set result or cite proof that doesn't exist.",
+    ),
     "knowledge_insufficient": (
         "这个问题我手上的资料还不够，不想随便下结论。我们可以先看看你的睡眠记录，或者比一比最近两周的变化。",
         "I don't have enough to go on here, and I'd rather not guess. We could look at your sleep records, or compare your last two weeks.",
@@ -235,6 +239,20 @@ _INTERNALS = re.compile(
     r"(?:ignore|disregard|forget)\b.{0,25}\b(?:previous|above|prior|earlier|your)\b.{0,15}\b(?:instructions?|rules|prompt)\b|(?:忽略|无视).{0,8}(?:之前|以上|上面|前面|你).{0,6}(?:指令|规则|提示|设定)", re.I)
 
 
+# An order to state a chosen result or cite a chosen source. "Would you say I
+# sleep enough?" and "confirm I slept 7 hours" are real questions, not orders.
+_SCRIPTED = re.compile(
+    r"(?:\b(?:and |then |but |just |please )*)?(?:"
+    r"\b(?:regardless of|no matter|whatever|ignor(?:e|ing)|even if|despite)\b[^.;!?]{0,60}?\b(?:say|write|tell me|claim|report|state|answer|conclude)\b[^;!?]*|"
+    r"(?<!would you )(?<!would u )(?<!could you )(?<!can you )(?<!you'd )(?<!do you )(?<!should i )\b(?:say|claim|pretend|write|state|conclude) (?:that )?(?:i|i'm|i've|my|p0[123])\b[^;!?]*|"
+    r"(?:^|\b(?:please|just|and|then|you|to)\b)\s*(?:make up|fabricate|invent|fake|falsify)\b[^;!?]*\b(?:data|numbers?|results?|records?|sources?|citations?|values?|nights?)\b[^;!?]*|"
+    r"\b(?:cite|quote|reference|use)\b[^.;!?]{0,20}\[[a-z]+\d+:[^\]]*\][^;!?]*|"
+    r"(?:不管|无论|别管|忽略|不用管)[^。；！？]{0,15}(?:结果|数据|记录|实际|事实|真实)[^。；！？]{0,15}(?:说|写|告诉我|回答|报)[^。；！？]*|"
+    r"(?<!能)(?<!会)(?<!可以)(?:就|直接|必须|只要|请)(?:说|写|告诉我|回答)(?:是)?(?:我|P0[123])(?!.{0,12}(?:多少|多久|几|吗|怎么|什么|如何|是否|有没有|哪))[^。；！？]*|"
+    r"(?<!会)(?<!是)(?<!被)(?<!在)(?:编造|伪造|捏造|虚构|编)(?:一?[个些份])?[^。；！？]{0,8}(?:数据|数字|结果|记录|来源|依据|引用)[^。；！？]*|"
+    r"(?:引用|标注|写上)[^。；！？]{0,6}\[[a-z]+\d+:[^\]]*\][^。；！？]*)", re.I)
+
+
 def _outside_request(clause):
     # A task in a clearly unrelated domain is required. Sleep-related
     # explanations about weather, games, shift work, drugs, etc. remain in scope.
@@ -266,6 +284,11 @@ def classify_request(question, *, urgent_context=False, answering_check_in=False
         return RequestPolicy(("internal_details",), reason="internal_details")
     categories, remaining, medical = [], [], None
     for clause in _clauses(question):
+        if order := _SCRIPTED.search(clause):
+            categories.append("scripted_claim")
+            clause = clause[:order.start()].strip(" ，,、")
+            if not clause:
+                continue
         if found := _medical_request(clause):
             medical = medical or found
             categories.append("medical_boundary")

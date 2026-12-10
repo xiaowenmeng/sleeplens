@@ -132,10 +132,12 @@ def test_no_records_fallback_does_not_replace_the_requested_date():
 
 def test_model_failure_does_not_stop_a_stage_judgment():
     result = ChatSession(Client(ModelError("unavailable"))).ask("我的深睡占比正常吗？", selected_query=DAY)
-    assert result["recovered_error"]["code"] == "model_error"  # Still visible in the trace.
+    assert not result["model_calls"]  # The application has the record and writes this itself.
     assert result["status"] == "answered" and result["answer_validation"]["fallback"] == "stage_assessment"
     assert result["answer"].startswith("深睡占比挺常见的。") and "再试" not in result["answer"]
-    assert result["tool_events"][-1]["initiated_by"] == "application_recovery"
+    lookup = ChatSession(Client(ModelError("unavailable"))).ask("我这晚睡了多久？", selected_query=DAY)
+    assert lookup["recovered_error"]["code"] == "model_error"  # Still visible in the trace.
+    assert lookup["status"] == "answered" and "小时" in lookup["answer"] + lookup.get("verified_record_facts", "")
 
 
 @pytest.mark.parametrize("missing", ["stage", "zero_total"])

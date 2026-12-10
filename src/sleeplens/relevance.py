@@ -177,6 +177,9 @@ def relevance_problem(question, plan, text, record, language):
         says_nothing = not re.search(r"\d|[一二两三四五六七八九十]", prose) and not re.search(_HAS["verdict"], prose, re.I)
         if not prose or is_bare_data(prose) or says_nothing:
             return miss + "give an overall read in words first, then the values that support it. A list of data is not an answer."
+    if (has_data and plan.sleep_overview and SUMMARY_TOKEN not in body and len(prose) < 60
+            and not re.search(r"\d|[一二两三四五六七八九十]|\b(?:once|twice|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.sub(r"P0[123]", "", prose), re.I)):
+        return miss + "support that verdict with one or two values from the record."
     if has_data and plan.task == "records" and SUMMARY_TOKEN not in body:
         missing = [metric for metric in plan.metrics if metric in _METRIC_WORDS and not re.search(_METRIC_WORDS[metric], prose, re.I)]
         if missing:

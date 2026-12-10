@@ -53,6 +53,14 @@ def asks_why(text):
     return bool(re.search(r"为什么|为啥|怎么会|怎么回事|什么原因|原因是什么|\bwhy\b|\bhow come\b|\bwhat(?:'s| is| was)? (?:caus|the reason|behind)", text))
 
 
+# "the latest two weeks", "both weeks", "week over week", "这两周".
+_RECENT_TWO_WEEKS = re.compile(
+    r"\b(?:last|past|latest|recent|most recent|previous) (?:two|2) (?:full |whole )?weeks\b|\b(?:two|2) (?:most recent|latest|last|past|recent) weeks\b|\bweek[- ](?:over|on|by|to)[- ]week\b|"
+    r"\b(?:last|past) (?:fortnight|fourteen days|14 days)\b|(?:最近|过去|近)(?:的)?(?:这)?(?:两|二|2)(?:个)?(?:周|星期|礼拜)|(?:最近|过去|近)(?:十四|14)天")
+_TWO_WEEKS = re.compile(_RECENT_TWO_WEEKS.pattern + r"|\b(?:the|these|those|my|both) (?:two |2 )?weeks\b|(?:这|那|前后)(?:两|二|2)(?:个)?(?:周|星期|礼拜)")
+_COMPARES = re.compile(r"对比|比较|相比|比起来|比一比|变化|差别|区别|差多少|\b(?:compar\w+|versus|vs|differ\w*|chang\w+|more or less|better or worse|improv\w+|trend)\b")
+
+
 @dataclass(frozen=True)
 class QueryPlan:
     task: str = "conversation"
@@ -186,6 +194,12 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         r"(?:(?:the\s+)?(?:previous|preceding|prior|last)\s+week|the\s+week\s+before)", text)]
     comparison_request = bool(baseline_spans or re.search(r"compare.*(?:preceding|previous)|compared with.*week", text))
     comparison_request = comparison_request or bool(re.search(r"比较(?:一下|下)?(?:前一周|上周)", text))
+    two_weeks = not knowledge_only and bool(_TWO_WEEKS.search(text))
+    comparison_request = comparison_request or bool(two_weeks and _COMPARES.search(text))
+    if two_weeks and re.search(r"看|查|列|\b(?:show|list|display|give)\b", text):
+        record = True
+    if not knowledge_only and re.search(r"(?:根据|结合|基于|看).{0,6}(?:这周|本周|昨晚|最近|这几天|我的)|\b(?:based on|according to|given|looking at) (?:this|last|my|the last|these|yesterday)\b", text):
+        record = True  # "How can I sleep better, based on this week?"
     if comparison_request and previous.get("resolved_period") and not knowledge_only:
         followup = True
     record = record or comparison_request
@@ -355,7 +369,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     if today and named_last_week and not re.search(r"比上周|和上周|与上周|with last week|than last week", text):
         end = today - timedelta(days=today.weekday() + 1)
         period = ((end - timedelta(days=6)).isoformat(), end.isoformat())
-    elif today and re.search(r"(?:最近|过去|近)(?:两|二|2)(?:个)?(?:周|星期)|(?:最近|过去|近)(?:十四|14)天|(?:last|past) (?:two weeks|2 weeks|fortnight|fourteen days|14 days)", text):
+    elif today and _RECENT_TWO_WEEKS.search(text):
         period = ((today - timedelta(days=13)).isoformat(), today.isoformat())
     elif today and re.search(r"最近[七7]天|过去[七7]天|(?:最近|过去|近)[一1]周|last (?:seven|7) days|past (?:week|seven days|7 days)", text):
         period = ((today - timedelta(days=6)).isoformat(), today.isoformat())
@@ -396,7 +410,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     # After a question about one night, "more or less than last week?" is about
     # the week ending that night; a single night has no weekly comparison.
     night = period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
-    about_a_week = baseline_spans or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
+    about_a_week = baseline_spans or comparison_request or two_weeks or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
     if about_a_week and task in {"records", "combined"} and not explicit and not knowledge_only and night[0] and night[0] == night[1]:
         try:
             period = ((date.fromisoformat(night[0]) - timedelta(days=6)).isoformat(), night[0])

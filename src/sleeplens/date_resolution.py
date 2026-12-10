@@ -48,6 +48,32 @@ def _relative_day(question, today):
     return None
 
 
+def two_nights(question, *, today):
+    """Two single waking dates named together ("last night and the night before"), oldest first."""
+    if re.search(r"\d\s*(?:日|号)?\s*(?:至|到|~|—|–|\bto\b|\bthrough\b|\buntil\b|\s-\s)\s*[\da-z]|\bbetween\b|\bfrom\b.{0,25}\bto\b|[一二三四五六日天]\s*(?:至|到)\s*(?:周|星期)|"
+                 r"\bweeks?\b|(?:一|两|本|这|上|每)(?:个)?(?:周|星期|礼拜)(?![一二三四五六日天])", question, re.I):
+        return None  # A range or a week, not two separate nights.
+    found, text = set(), question
+    for pattern, back in ((r"(?<![以之提睡目先])前[天晚](?:晚上)?|\b(?:the )?night before last\b|\b(?:the )?(?:night|day) before(?: yesterday| that| it)?\b", 1),
+                          (r"昨晚|昨天晚上|昨夜|昨天|\blast night\b|\byesterday\b", 0)):
+        if re.search(pattern, text, re.I):
+            found.add(today - timedelta(days=back))
+            text = re.sub(pattern, " ", text, flags=re.I)
+    try:
+        for match in re.finditer(r"(?<!\d)(?:(\d{4})\s*[-/年]\s*)?(\d{1,2})\s*[-/月]\s*(\d{1,2})(?!\d)", text):
+            year, month, day = match.groups()
+            found.add(date(int(year) if year else _recent_year(today.year, int(month), int(day), today), int(month), int(day)))
+        for match in _ENGLISH_DATE.finditer(text):
+            month, day, year = MONTHS[(match["m1"] or match["m2"]).lower()], int(match["d1"] or match["d2"]), match["y1"] or match["y2"]
+            found.add(date(int(year) if year else _recent_year(today.year, month, day, today), month, day))
+    except ValueError:
+        return None
+    for match in _WEEKDAY.finditer(text):
+        if resolved := _relative_day(match.group(), today):
+            found.add(resolved)
+    return tuple(day.isoformat() for day in sorted(found)) if len(found) == 2 else None
+
+
 def _within(anchors, year, month, day):
     try:
         return min(anchors) <= date(year, month, day) <= max(anchors)

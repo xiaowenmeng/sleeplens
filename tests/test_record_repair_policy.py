@@ -59,10 +59,10 @@ def test_record_lookup_keeps_supported_blocks_without_regenerating_after_empty_s
     result = session.ask(QUESTION, selected_query=SELECTED)
     assert result["status"] == "answered"
     assert len(client.requests) == 2
-    assert len(result["tool_events"]) == 2
+    assert [event.get("initiated_by") for event in result["tool_events"]] == ["application_prefetch", None, "answer_guard"]
     assert result["tool_events"][0]["validated_arguments"] == DAY
     assert result["tool_events"][0]["result"]["status"] == "ok"
-    assert result["tool_events"][1]["result"]["status"] == "no_results"
+    assert result["tool_events"][2]["result"]["status"] == "no_results"
     assert result["answer_validation"]["status"] == "partial"
     assert "6小时50分钟" in result["answer"]
     assert "9小时50分钟" not in result["answer"] and "完全正常" not in result["answer"]
@@ -74,4 +74,4 @@ def test_current_lookup_needs_no_disclaimer_or_repair(monkeypatch):
     client = Client(FACTS)
     result = ChatSession(client).ask(QUESTION, selected_query=SELECTED)
     assert result["status"] == "answered" and result["answer"] == CANDIDATE
-    assert len(client.requests) == 2 and len(result["tool_events"]) == 1
+    assert len(client.requests) == 2 and len(result["tool_events"]) == 2  # This script asks for the record again.

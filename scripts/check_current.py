@@ -141,7 +141,7 @@ def run_checks():
                     gap_result = session.ask(gap_question, selected_query=selection)
                     assert gap_result["status"] == "answered" and gap_result["answer"] == gap_answer, gap_result
                     assert not gap_result["answer_validation"]["repairs"]
-                    assert gap_result["tool_events"][0]["result"]["status"] == "no_results"
+                    assert gap_result["tool_events"][-1]["result"]["status"] == "no_results"
                     reports.append({"case": "knowledge_gap_with_records", "type": "authored_scripted_replay", "answer": gap_answer})
             reports.append({"case": name, "type": "authored_scripted_replay", "fixture": fixture,
                             "selection": selection, "answer": result["answer"], "model_calls_simulated": client.calls})
