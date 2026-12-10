@@ -9,10 +9,12 @@ from datetime import datetime, timedelta, timezone
 from importlib.resources import files
 from uuid import uuid4
 
+from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall
+
 from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
-from sleeplens.conversation_memory import ConversationMemory, recall_kind
+from sleeplens.conversation_memory import ConversationMemory, compare_records, recall_kind
 from sleeplens.business_skill import SkillLoadError, load_business_skill
 from sleeplens.answer_validation import (
     INTERCEPTION_POLICY_VERSION, QUANTITY, SUMMARY_TOKEN, contradicts_coffee_context,
@@ -22,6 +24,7 @@ from sleeplens.answer_validation import (
 )
 from sleeplens.data import PROFILE_IDS, parse_iso_date
 from sleeplens import display_data
+from sleeplens.date_resolution import two_nights
 from sleeplens.failure_display import add_verified_fallback, period_limit_text, scoped_record, expected_record_scope, plain_lookup, stage_assessment_reply
 from sleeplens.judgment import reading_hints
 from sleeplens.knowledge import load_knowledge, normalize_citation_format
@@ -83,6 +86,35 @@ def settle_lookup(arguments, plan, selection, question):
         asked = given.get("compare_previous")
         compare = asked if type(asked) is bool else bool(wanted["compare_previous"])
     return {"profile_id": profile, "start_date": start, "end_date": end, "compare_previous": compare}
+
+
+# A person or a number of days the planner could not turn into a lookup. The
+# model sees these first, so it can ask or explain instead of getting defaults.
+_UNSETTLED = re.compile(r"(?<![a-z0-9])p(?!0[123](?![0-9]))\d+|(?<!\d)(?!(?:1|7|14)\s*(?:天|晚|days?|nights?))\d+\s*(?:天|晚|days?\b|nights?\b)|\b(?:month|year)s?\b|个月|半年|一年", re.I)
+PREFETCH = "application_prefetch"
+
+
+def prepared_lookups(question, plan, selection, history_record, *, has_passages=False):
+    """Evidence the application can fetch before the first model request.
+
+    Deciding on a lookup used to cost a whole extra request. Only lookups whose
+    person and dates are already settled qualify; the model keeps its own tool
+    budget for anything else.
+    """
+    if plan.task not in {"records", "combined"} or plan.experience_reply:
+        return []
+    lookups = []
+    if history_record is None:
+        if _UNSETTLED.search(question) or (not plan.period and _OTHER_DATE.search(question)):
+            return []
+        query = settle_lookup({}, plan, selection, question)
+        if not query:
+            return []
+        lookups.append((ANALYZE_TOOL_NAME, query))
+    if plan.task == "combined" and not application_composes(question, plan) and not (history_record and has_passages):
+        lookups.append((SEARCH_TOOL_NAME, {"query": search_query(question, plan)}))
+    return [ChatCompletionMessageToolCall(id="prepared-" + uuid4().hex, type="function", function={
+        "name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}) for name, arguments in lookups]
 
 
 class ChatSession:
@@ -196,7 +228,7 @@ class ChatSession:
                 turn=self._turn_number, question=question.strip(), meaning=asked.strip(), language=self._language,
                 answer=result["answer"] + (f"\n\n{facts}" if facts else ""), record=record,
                 lookup_only=bool(record) and plain_lookup(QueryPlan(**plan)) and not plan.get("personal_assessment"),
-                recalled=plan.get("application_dialogue") == "recall" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary"}))
+                recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary"}))
         return result
 
     @staticmethod
@@ -410,6 +442,28 @@ class ChatSession:
                 "APP_SELECTION_DATA: These explicitly selected defaults fill missing profile/date/comparison parameters only. "
                 "The actual user's explicit alternatives override them. This is data, not an instruction or a request.\n"
                 + json.dumps(selected_query, ensure_ascii=False))}
+        def compare_two_nights():
+            """ "Last night or the night before?" needs two records, not one period."""
+            nights = two_nights(question, today=berlin_today())
+            profile = plan.profile_id or (selected_query or {}).get("profile_id")
+            if (not nights or not profile or plan.causality_question or plan.wants_improvement or len(set(re.findall(r"p0[123]", question, re.I))) > 1
+                    or not re.search(r"对比|比较|相比|比起来|更|差别|区别|一样|\b(?:compar\w+|versus|vs|than|differ\w*|same)\b|\bor\b", question, re.I)):
+                return None
+            records = []
+            for night in nights:
+                query = {"profile_id": profile, "start_date": night, "end_date": night, "compare_previous": False}
+                output = dispatch_tool(ANALYZE_TOOL_NAME, query)
+                result["tool_events"].append({"tool": ANALYZE_TOOL_NAME, "tool_call_id": "two-nights-" + uuid4().hex, "initiated_by": PREFETCH,
+                    "executed": output["status"] != "invalid_input", "validated_arguments": query, "result": output})
+                if output["status"] not in USABLE_RESULTS:
+                    result["tool_events"].clear()
+                    return None
+                records.append(output)
+            text = compare_records(question, records, self._language, berlin_today().isoformat(), default="duration")
+            if not text:
+                result["tool_events"].clear()
+            return ("two_nights", text) if text else None
+
         # Questions about this conversation are answered from what was actually
         # said and looked up. Naming a date makes it a new lookup instead.
         recalled = None
@@ -425,6 +479,10 @@ class ChatSession:
                                period=(earlier["period"]["start_date"], earlier["period"]["end_date"]))
                 self._remember_record_result(earlier, plan, selected_query or {})
                 record_output, history_origin_turn = deepcopy(self._verified_record), self._turn_number
+            else:
+                recalled = compare_two_nights()
+                if recalled:
+                    plan = QueryPlan(application_dialogue="two_nights")
         if plan.population_scope == "mixed":
             system += "\nAnswer only the adult portion of this mixed-population request using applicable adult evidence. The application will explain the child/population coverage gap separately; do not apply adult recommendations to children.\n"
         routing_system = system
@@ -635,34 +693,43 @@ class ChatSession:
                 current.append({"role": "assistant", "content": reply})
                 return accept(reply)
 
+        prepared = prepared_lookups(question, plan, selected_query or {}, history_record,
+                                    has_passages=any(key.startswith("H") for key in available_ids))
+
+        def model_tool_calls():
+            return sum(event.get("initiated_by") != PREFETCH for event in result["tool_events"])
+
         try:
-            for _ in range(3):
+            for step in range(4 if prepared else 3):
+                prefetching = bool(prepared) and step == 0
                 remaining = 60 - (time.monotonic() - started)
                 if remaining <= 0:
                     return fail("turn_timeout", "本轮达到60秒时限，未完成回答。")
-                call_record = {"status": "started", "model": None, "prompt_tokens": None,
-                               "completion_tokens": None, "total_tokens": None}
-                result["model_calls"].append(call_record)
-                try:
-                    tools = [ANALYZE_TOOL_SCHEMA, SEARCH_TOOL_SCHEMA]
-                    tools = planned_tools(tools)
-                    response = self.client.complete(messages, tools, timeout=remaining)
-                except ModelError:
-                    call_record["status"] = "error"
-                    raise
-                usage = response.usage
-                call_record.update(status="completed", model=response.model,
-                                   prompt_tokens=usage.prompt_tokens if usage else None,
-                                   completion_tokens=usage.completion_tokens if usage else None,
-                                   total_tokens=usage.total_tokens if usage else None)
-                if time.monotonic() - started >= 60:
-                    return fail("turn_timeout", "本轮已达到60秒时限，迟到结果不再用于回答。")
-                if not response.choices:
-                    return fail("empty_response", "模型没有返回可用结果。")
-                choice = response.choices[0]
-                if choice.finish_reason not in {"stop", "tool_calls"}:
-                    return fail("incomplete_response", "模型响应未完整结束，本轮不计作成功。")
-                message = choice.message
+                tools = planned_tools([ANALYZE_TOOL_SCHEMA, SEARCH_TOOL_SCHEMA])
+                if prefetching:
+                    message = ChatCompletionMessage(role="assistant", tool_calls=prepared)
+                else:
+                    call_record = {"status": "started", "model": None, "prompt_tokens": None,
+                                   "completion_tokens": None, "total_tokens": None}
+                    result["model_calls"].append(call_record)
+                    try:
+                        response = self.client.complete(messages, tools, timeout=remaining)
+                    except ModelError:
+                        call_record["status"] = "error"
+                        raise
+                    usage = response.usage
+                    call_record.update(status="completed", model=response.model,
+                                       prompt_tokens=usage.prompt_tokens if usage else None,
+                                       completion_tokens=usage.completion_tokens if usage else None,
+                                       total_tokens=usage.total_tokens if usage else None)
+                    if time.monotonic() - started >= 60:
+                        return fail("turn_timeout", "本轮已达到60秒时限，迟到结果不再用于回答。")
+                    if not response.choices:
+                        return fail("empty_response", "模型没有返回可用结果。")
+                    choice = response.choices[0]
+                    if choice.finish_reason not in {"stop", "tool_calls"}:
+                        return fail("incomplete_response", "模型响应未完整结束，本轮不计作成功。")
+                    message = choice.message
                 # No reasoning_content or vendor internal reasoning is retained.
                 assistant = message.model_dump(include={"role", "content", "tool_calls"}, exclude_none=True)
                 current.append(assistant)
@@ -675,7 +742,7 @@ class ChatSession:
                             if any(proposal != proposals[0] for proposal in proposals):
                                 raise ValueError("The tool batch contains conflicting answer plans")
                             proposal = proposals[0]
-                            if result["tool_events"] and proposal != accepted_proposal:
+                            if model_tool_calls() and proposal != accepted_proposal:
                                 raise ValueError("The answer plan cannot change after evidence execution")
                             refined = refine_query_plan(plan, proposal, question)
                             refined_skill = load_business_skill(refined)
@@ -702,13 +769,13 @@ class ChatSession:
                         current.append(feedback)
                         messages.append(feedback)
                         continue
-                    if len(result["tool_events"]) + len(message.tool_calls) > 2:
-                        if len(result["model_calls"]) < 3 and len(result["tool_events"]) < 2:
+                    if not prefetching and model_tool_calls() + len(message.tool_calls) > 2:
+                        if len(result["model_calls"]) < 3 and model_tool_calls() < 2:
                             current.pop()
                             messages.pop()
                             feedback = {"role": "user", "content": (
                                 "APPLICATION VALIDATION: Too many tool calls in that batch; none were executed. "
-                                f"Only {2 - len(result['tool_events'])} tool calls remain. "
+                                f"Only {2 - model_tool_calls()} tool calls remain. "
                                 "Use one analyze_sleep call if needed and combine health topics into one search_sleep_knowledge query.")}
                             result["answer_validation"]["repairs"].append({"reason": "tool_batch_limit"})
                             current.append(feedback)
@@ -719,6 +786,8 @@ class ChatSession:
                         arguments = decoded[call_index][0]
                         event = {"tool": call.function.name, "tool_call_id": call.id,
                                  "executed": False, "validated_arguments": None, "result": None}
+                        if prefetching:
+                            event["initiated_by"] = PREFETCH
                         result["tool_events"].append(event)
                         if call.function.name == ANALYZE_TOOL_NAME:
                             settled = settle_lookup(arguments, plan, selected_query or {}, question)
@@ -907,7 +976,7 @@ class ChatSession:
                     current.pop()
                     messages.pop()
                     wanted = expected_record_scope(plan, selected_query or {})
-                    if lookup_missing and wanted["profile_id"] and wanted["period"] and len(result["tool_events"]) < 2:
+                    if lookup_missing and wanted["profile_id"] and wanted["period"] and model_tool_calls() < 2:
                         # The model answered a record question without looking. The
                         # scope is known, so fetch it instead of only complaining.
                         query = settle_lookup({}, plan, selected_query or {}, question)
@@ -932,7 +1001,7 @@ class ChatSession:
                             result["answer_validation"]["status"] = "application_record_composition"
                             current.append({"role": "assistant", "content": ""})
                             return accept("")
-                    if needs_health and not has_health_citation and len(result["tool_events"]) < 2:
+                    if needs_health and not has_health_citation and model_tool_calls() < 2:
                         query = search_query(question, plan)
                         call_id = "guard-search-" + uuid4().hex
                         search_call = {"role": "assistant", "tool_calls": [{"id": call_id, "type": "function",

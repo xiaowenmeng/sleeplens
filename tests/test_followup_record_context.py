@@ -126,7 +126,7 @@ def test_supported_advice_reuses_matching_records_and_retrieves_health_evidence(
     result = reproduce(GOOD)[-1]
     assert result["status"] == "answered" and "保持规律" in result["answer"]
     assert result["answer_validation"]["status"] == "passed"
-    assert [event["tool"] for event in result["tool_events"]] == ["search_sleep_knowledge"]
+    assert {event["tool"] for event in result["tool_events"]} == {"search_sleep_knowledge"}  # No second record lookup.
     assert "H2:Schedule" in [ref["citation_id"] for ref in result["retrieved_evidence"]]
     assert result["record_context"]["source"] == "history"
     assert result["record_context"]["scope_matches"] is True

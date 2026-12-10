@@ -61,6 +61,10 @@ _VAGUE_JUDGMENT = re.compile(
     r"^\s*(?:(?:so|and|but|hmm|ok|okay),? )*(?:is|was|isn't|wasn't) (?:that|this|it) (?:really |considered |pretty |quite |all |still )?"
     r"(?:normal|typical|usual|unusual|abnormal|enough|healthy|okay|ok|good|bad|concerning|worrying|too (?:much|little|many|few|long|short|late|early|often)|a lot|high|low)(?: or not| though)?" + _END +
     r"|^\s*(?:那|所以)?(?:这|那|这样|那样|这个|那个)?(?:数字|次数|结果)?(?:算|是|还)?(?:不算|不是)?(?:太|偏|很|比较)?(?:正常|异常|够|足够|达标|多|少|高|低|好|频繁|健康)(?:不够|不正常)?(?:了)?(?:吗|么|嘛)" + _END, re.I)
+# "And how many awakenings?", "深睡呢？": a new measure for the same record.
+_NEXT_MEASURE = re.compile(
+    r"^\s*(?:and |what about |how about |how (?:many|much|long) )(?!.*\b(?:should|need|normal|enough|people|adults?|mean|is|are|can|better|last|this|week|today|yesterday|night)\b).{3,45}$|"
+    r"^\s*(?:那|还有)?(?!.*(?:应该|需要|正常|一般|人|什么|意思|怎么|昨|今|周|天)).{1,10}(?:呢|几次|几点|多久|多少)" + _END, re.I)
 _MEASURE_NAMES = {
     "wake_time": ("醒来时间", "wake-up time"), "sleep_onset": ("入睡时间", "sleep onset"), "awakenings": ("夜醒次数", "awakenings"),
     "awake": ("夜里清醒时间", "time awake"), "deep": ("深睡", "deep sleep"), "light": ("浅睡", "light sleep"),
@@ -152,7 +156,17 @@ class ConversationMemory:
     def spell_out(self, question):
         """Say what "that" is, when "is that normal?" follows one measure."""
         entry = next(iter(self._answers()), None)
-        if not _VAGUE_JUDGMENT.search(question) or not entry or not entry.record:
+        if not entry or not entry.record:
+            return question
+        if _NEXT_MEASURE.search(question) and _measure(question) and not _PROFILE.search(question):
+            _, start, end = entry.scope
+            theirs = _PROFILE.search(entry.meaning or entry.question)
+            label = _MEASURE_NAMES[_measure(question)]
+            if re.search(r"[\u4e00-\u9fff]", question):
+                return f"{start if start == end else f'{start}至{end}'} {entry.profile + '的' if theirs else '我的'}{label[0]}是多少？"
+            when = f"on {start}" if start == end else f"from {start} to {end}"
+            return f"Show {entry.profile + chr(39) + 's' if theirs else 'my'} {label[1]} {when}."
+        if not _VAGUE_JUDGMENT.search(question):
             return question
         named = [name for name, pattern in _MEASURES.items() if re.search(pattern, entry.meaning or entry.question, re.I)]
         if not named:
@@ -279,48 +293,62 @@ class ConversationMemory:
             records.append(entry.record)
         if len(records) < 2 or len(named) == 1 or len(named) > 2:
             return None
-        zh = language == "Chinese"
-        measure = _measure(question)
-        if measure is None or re.search(r"\bbetter\b|更好", question, re.I):
-            return None  # "Better" needs judgment, not arithmetic.
-        values = []
-        for record in reversed(records[:2]):  # Oldest first, as the user saw them.
-            row = next((row for row in record["daily_records"]["current"] if row["record_date"] == record["period"]["start_date"]), None)
-            value = _read(measure, row) if row else None
-            if value is None:
+        return compare_records(question, records[:2][::-1], language, today)
+
+
+def compare_records(question, records, language, today, *, default=None):
+    """Two single-night records, oldest first, compared on the measure asked about."""
+    zh = language == "Chinese"
+    measure = _measure(question) or default
+    if measure is None or re.search(r"\bbetter\b|更好", question, re.I):
+        return None  # "Better" needs judgment, not arithmetic.
+    values = []
+    for record in records:
+        row = next((row for row in record["daily_records"]["current"] if row["record_date"] == record["period"]["start_date"]), None)
+        value = _read(measure, row) if row else None
+        if value is None:
+            if default is None:
                 return None
-            values.append((record, value))
-        (first, a), (second, b) = values
-        same_night = first["period"] == second["period"]
-        same_person = first["profile_id"] == second["profile_id"]
-
-        def name(record):
             night = friendly_date(record["period"]["start_date"], language)
-            if same_night:
-                return record["profile_id"]
-            if same_person:
-                return f"{night}醒来的那晚" if zh else f"the night ending {night}"
-            return f"{record['profile_id']}（{night}）" if zh else f"{record['profile_id']} ({night})"
+            return (f"{record['profile_id']}在{night}醒来的那晚没有可用的记录，所以没法比较这两晚。" if zh else
+                    f"There's no usable record of that for {record['profile_id']} on the night ending {night}, so I can't compare the two nights.")
+        values.append((record, value))
+    (first, a), (second, b) = values
+    same_night = first["period"] == second["period"]
+    same_person = first["profile_id"] == second["profile_id"]
 
-        def shown(value):
-            return f"{value:g} awakening{'' if value == 1 else 's'}" if measure == "awakenings" and not zh else _show(measure, value, language)
+    def name(record):
+        night = friendly_date(record["period"]["start_date"], language)
+        if same_night:
+            return record["profile_id"]
+        if same_person:
+            return f"{night}醒来的那晚" if zh else f"the night ending {night}"
+        return f"{record['profile_id']}（{night}）" if zh else f"{record['profile_id']} ({night})"
 
-        if measure in {"deep", "rem"}:  # Shares are what is compared, so show shares.
-            shown_a, shown_b = (f"{value:.1f}%" + ("" if zh else " of sleep") for value in (a, b))
-        else:
-            shown_a, shown_b = shown(a), shown(b)
-        when = _when(first["period"]["start_date"], first["period"]["start_date"], today, language)
-        nights = (f"都是{when}的记录。" if zh else f" Both are for {when}.") if same_night else ""
-        if shown_a == shown_b:
-            return (f"一样，{name(first)}和{name(second)}都是{shown_a}。{nights}" if zh else
-                    f"They're the same: {shown_a} for both {name(first)} and {name(second)}.{nights}")
-        low = re.search(r"更?(?:少|短|早)|\b(?:less|shorter|fewer|earlier|shortest|least)\b", question, re.I)
-        ordered = [(first, shown_a), (second, shown_b)]
-        if (a > b) == bool(low):
-            ordered.reverse()
-        (top, top_shown), (other, other_shown) = ordered
-        lead = name(top)
-        if not zh:
-            lead = lead[0].upper() + lead[1:]
-        return (f"{lead}，{top_shown}；{name(other)}是{other_shown}。{nights}" if zh else
-                f"{lead}, with {top_shown}, compared with {other_shown} for {name(other)}.{nights}")
+    def shown(value):
+        return f"{value:g} awakening{'' if value == 1 else 's'}" if measure == "awakenings" and not zh else _show(measure, value, language)
+
+    if measure in {"deep", "rem"}:  # Shares are what is compared, so show shares.
+        shown_a, shown_b = (f"{value:.1f}%" + ("" if zh else " of sleep") for value in (a, b))
+    else:
+        shown_a, shown_b = shown(a), shown(b)
+    when = _when(first["period"]["start_date"], first["period"]["start_date"], today, language)
+    nights = (f"都是{when}的记录。" if zh else f" Both are for {when}.") if same_night else ""
+    if shown_a == shown_b:
+        return (f"一样，{name(first)}和{name(second)}都是{shown_a}。{nights}" if zh else
+                f"They're the same: {shown_a} for both {name(first)} and {name(second)}.{nights}")
+    low = re.search(r"更?(?:少|短|早)|\b(?:less|shorter|fewer|earlier|shortest|least)\b", question, re.I)
+    ordered = [(first, shown_a), (second, shown_b)]
+    if (a > b) == bool(low):
+        ordered.reverse()
+    (top, top_shown), (other, other_shown) = ordered
+    if measure == "duration" and not zh:
+        top_shown += " of sleep"
+    if same_person and not same_night:
+        return (f"{name(top)}是{top_shown}，{name(other)}是{other_shown}。" if zh else
+                f"{top_shown[0].upper() + top_shown[1:]} on {name(top)}, compared with {other_shown} on {name(other)}.")
+    lead = name(top)
+    if not zh:
+        lead = lead[0].upper() + lead[1:]
+    return (f"{lead}，{top_shown}；{name(other)}是{other_shown}。{nights}" if zh else
+            f"{lead}, with {top_shown}, compared with {other_shown} for {name(other)}.{nights}")

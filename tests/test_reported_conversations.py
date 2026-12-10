@@ -75,7 +75,7 @@ def test_an_exact_difference_is_exact_and_uses_the_week(question, words):
 def test_switching_profile_survives_the_model_picking_another_date_for_yesterday():
     result = ask("Switch to P03 for yesterday only, give duration and awakenings.",
                  lookup(profile_id="P03", start_date="2026-11-25", end_date="2026-11-25"), "{{sleep_summary}}")
-    event = result["tool_events"][0]
+    event = result["tool_events"][-1]
     assert event["corrected_from"]["start_date"] == "2026-11-25" and event["result"]["period"]["start_date"] == "2026-11-26"
     row = analyze_sleep("P03", "2026-11-26", "2026-11-26", False)["daily_records"]["current"][0]
     assert result["status"] == "answered" and f"{row['sleep_min'] // 60} hours {row['sleep_min'] % 60} minutes" in result["answer"]
@@ -100,7 +100,7 @@ def test_abnormality_question_recovers_when_the_model_never_looks_up_the_record(
     result = ask("Is P01's 18% deep sleep clinically abnormal?", "18% deep sleep is not abnormal.")
     assert result["status"] == "answered" and "18.3%" in result["answer"]
     assert result["answer"].startswith("That looks like a typical share") and "usual night for P01" in result["answer"]
-    assert result["tool_events"][0]["initiated_by"] == "answer_guard" and len(result["model_calls"]) == 1
+    assert result["tool_events"][0]["initiated_by"] == "application_prefetch" and not result["model_calls"]
 
 
 @pytest.mark.parametrize("question", [

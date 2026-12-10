@@ -135,7 +135,7 @@ def test_overbroad_proposal_does_not_expand_final_answer_or_visible_calculations
                     evidence=["records", "knowledge"], answer_format="table")
     result = ChatSession(Client(evidence(proposal=proposed))).ask(
         "Was my deep sleep percentage normal on 2026-11-23?", selected_query=DAY)
-    assert len(result["model_calls"]) == 1 and len(result["calculations"]) == 1
+    assert not result["model_calls"] and len(result["calculations"]) == 1
     assert "|" not in displayed(result) and "Awakenings" not in displayed(result)
     details = json.dumps(public_calculations(result)).lower()
     assert "mean_light_sleep_min" not in details and "mean_rem_sleep_min" not in details

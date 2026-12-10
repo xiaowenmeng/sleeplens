@@ -209,3 +209,10 @@ def test_the_page_shows_time_and_tokens_under_each_answer(monkeypatch):
     assert not app.exception and len(lines) == 2
     assert "1,050" in lines[0] or "in, " in lines[0]
     assert "no AI model call" in lines[1]
+
+
+def test_quoting_an_earlier_answer_does_not_lose_what_that_means(chat):
+    ask(chat, "你刚才说P01睡了多久？", say("Pillows cure insomnia."))
+    ask(chat, "What did you just say?", say("Pillows cure insomnia."))  # Quoted across languages.
+    result = ask(chat, "Is that normal?", say("Pillows cure insomnia."))
+    assert "P01" in result["answer"] and "[H1:AdultDuration]" in result["answer"]
