@@ -30,7 +30,7 @@ COPY = {
         "duplicate_record": "睡眠数据中存在重复日期，暂时无法提供可靠概览。请更正数据后重试。",
         "incomplete_data": "睡眠数据存在不完整字段，暂时无法提供可靠概览。请更正数据后重试。",
         "invalid_data": "睡眠数据存在无效或不一致的记录，暂时无法提供可靠概览。请更正数据后重试。",
-        "labels": {"duration": "查单晚睡眠时长", "deep": "计算深睡占比", "stages": "看完整阶段分布", "period": "看七天均值或变化", "knowledge": "深睡是什么意思？", "normality": "检查判断边界", "no_records": "无记录日期", "medical": "诊断边界", "outside": "范围外问题"},
+        "labels": {"duration": "查单晚睡眠时长", "deep": "计算深睡占比", "stages": "看完整阶段分布", "period": "看七天均值或变化", "knowledge": "深睡是什么意思？", "normality": "深睡占比正常吗？", "no_records": "无记录日期", "medical": "诊断边界", "outside": "范围外问题"},
     },
     "English": {
         "intro": "SleepLens helps adults make sense of their sleep records. Ask how you slept last night, how this week compares with the one before, or what a number means, and it looks things up and does the math for you.",
@@ -52,7 +52,7 @@ COPY = {
         "duplicate_record": "Duplicate dates were found in the sleep data, so a reliable overview is unavailable. Please correct the data and retry.",
         "incomplete_data": "Some sleep-data fields are incomplete, so a reliable overview is unavailable. Please correct the data and retry.",
         "invalid_data": "Some sleep records are invalid or inconsistent, so a reliable overview is unavailable. Please correct the data and retry.",
-        "labels": {"duration": "Look up one night", "deep": "Calculate deep sleep %", "stages": "View all sleep stages", "period": "Explore a seven-day period", "knowledge": "What is deep sleep?", "normality": "Check a judgment boundary", "no_records": "A date with no record", "medical": "Diagnosis boundary", "outside": "An unrelated request"},
+        "labels": {"duration": "Look up one night", "deep": "Calculate deep sleep %", "stages": "View all sleep stages", "period": "Explore a seven-day period", "knowledge": "What is deep sleep?", "normality": "Is deep sleep normal?", "no_records": "A date with no record", "medical": "Diagnosis boundary", "outside": "An unrelated request"},
     },
 }
 

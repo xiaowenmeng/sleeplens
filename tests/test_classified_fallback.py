@@ -158,9 +158,8 @@ def test_unsupported_normality_does_not_hide_a_real_calculated_percentage():
     bad = "你的深睡已经达标。"
     result = ChatSession(Client(call(), bad, bad)).ask("2026-10-22深睡占比正常吗？", selected_query=WEEK)
     assert "22.9%" in result["answer"] and "94" in result["answer"] and "410" in result["answer"]
-    assert "正常" in result["answer"] and "已经达标" not in result["answer"]
-    assert result["reply_policy"]["category"] == "knowledge_insufficient"
-    assert "22.9%" in result["answer"] and "足够依据" in result["answer"]
+    assert result["answer"].startswith("深睡占比挺常见的。") and "已经达标" not in result["answer"]
+    assert result["reply_policy"]["category"] == "record_answer" and result["reply_policy"]["reason"] == "stage_typical_range"
 
 
 def test_empty_search_does_not_discard_successful_record_facts(monkeypatch):
@@ -175,7 +174,7 @@ def test_empty_search_does_not_discard_successful_record_facts(monkeypatch):
     shown = result["answer"] + result.get("verified_record_facts", "")
     assert "410" in shown or "6小时50分钟" in shown
     assert "治好" not in result["answer"]
-    assert result["reply_policy"]["category"] == "knowledge_insufficient"
+    assert result["reply_policy"]["reason"] == "application_cause"
     assert "原因" in result["answer"] or "说不准" in result["answer"]
 
 
@@ -197,7 +196,7 @@ def test_valid_stage_calculation_and_supported_definition_both_survive_partial_a
     assert "22.9%" in result["answer"] and "深睡属于" in result["answer"]
     assert "已经达标" not in result["answer"]
     refs = {r["citation_id"] for r in result["citation_check"]["references"]}
-    assert refs == {"H6:NREM"}
+    assert refs == {"H6:NREM", "H12:StageShares", "H1:Quality"}
 
 
 @pytest.mark.parametrize("field,value,missing", [
@@ -294,8 +293,8 @@ def test_record_failures_have_distinct_reasons(monkeypatch, fault, category, rea
 @pytest.mark.parametrize("question,client,has_sources,has_details", [
     ("明天北京天气怎么样？", lambda: Client(), False, False),
     ("我现在准备自杀。", lambda: Client(), False, False),
-    ("2026-10-22深睡占比正常吗？", lambda: Client(call(), "深睡已达标。", "深睡已达标。"), False, True),
-    ("我的睡眠怎么样？", lambda: Client(ModelError("SECRET /private/path token=canary")), False, False),
+    ("2026-10-22深睡占比正常吗？", lambda: Client(call(), "深睡已达标。", "深睡已达标。"), True, True),
+    ("我的睡眠怎么样？", lambda: Client(ModelError("SECRET /private/path token=canary")), True, True),
     ("深睡是什么？", lambda: Client(call("search_sleep_knowledge", {"query": "deep sleep"}),
                               "深睡属于非快速眼动睡眠阶段。[H6:NREM]"), True, False),
 ])

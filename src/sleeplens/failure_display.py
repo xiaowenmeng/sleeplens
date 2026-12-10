@@ -5,15 +5,16 @@ from copy import deepcopy
 from datetime import date, timedelta
 import re
 
-from sleeplens import analysis
+from sleeplens import analysis, judgment, stage_reference
 from sleeplens.query_policy import requested_detail_metrics
 from sleeplens.presentation import comparison_answer, render_facts
+from sleeplens.relevance import cause_reply, overview_reply
 from sleeplens.reply_policy import (
     message, policy_trace, record_issue, stage_facts, stage_question,
     stage_values, unavailable_period_reply, field_labels,
     stage_response_scope, stage_limitation, comparison_available,
     stage_record_gap,
-    stage_display_values, STAGES,
+    stage_display_values, STAGES, application_judgment,
 )
 
 
@@ -67,7 +68,7 @@ def stage_assessment_reply(plan, language, *, record=None, lookup=None, selectio
         return unavailable_period_reply(period, today, language)
     issue = record_issue(record, lookup, plan, language)
     values = stage_values(plan, record, language)[0] if record else []
-    facts = stage_facts(values, language, as_of=(record or {}).get("as_of_date"))
+    facts = stage_facts(values, language, as_of=(record or {}).get("as_of_date"), subject=plan.subject)
     if issue:
         return "\n\n".join(part for part in (facts, issue[2]) if part)
     if not record and not plan.knowledge_only:
@@ -79,11 +80,12 @@ def stage_assessment_reply(plan, language, *, record=None, lookup=None, selectio
 MIN_OTHER_NIGHTS = 5
 
 
-def own_night_comparison(values, record, language):
+def own_night_comparison(values, record, language, *, subject=None, judged=None):
     """Place one night's stage share among the person's other recent nights.
 
-    "Is it normal?" has no supported general answer here, but "is it usual for
-    me?" does. This describes the person's own records, never a medical range.
+    This describes the person's own records, never a medical range. ``judged`` is
+    the result against the published range, when there is one, so that the two
+    sentences read naturally together.
     Returns (sentence, calculation) or None when there is too little to compare.
     """
     if len(values) != 1 or "–" in values[0]["waking_date"]:
@@ -107,14 +109,67 @@ def own_night_comparison(values, record, language):
     below = sum(other < share for other in others) / len(others)
     position = "low" if below <= .2 else "high" if below >= .8 else "usual"
     low, high, count = others[0], others[-1], len(others)
+    agrees = judged == {"usual": "typical"}.get(position, position)
     if language == "Chinese":
-        place = {"low": "这晚偏低", "high": "这晚偏高", "usual": "这晚跟平时差不多"}[position]
-        text = f"不过跟你自己比，{place}：最近另外{count}晚在{low:.1f}%到{high:.1f}%之间。"
+        place = {"low": "偏低", "high": "偏高", "usual": "跟平时差不多"}[position]
+        lead = "" if judged is None or agrees else "不过"
+        text = f"{lead}跟{subject or '你'}自己比，这晚{'也' if agrees else ''}{place}：最近另外{count}晚在{low:.1f}%到{high:.1f}%之间。"
     else:
-        place = {"low": "this night is on the low side", "high": "this night is on the high side", "usual": "this is a fairly usual night"}[position]
-        text = f"Compared with your own nights, though, {place}: the other {count} recent ones ranged from {low:.1f}% to {high:.1f}%."
+        place = {"low": "on the low side", "high": "on the high side", "usual": "a fairly usual night"}[position]
+        text = (f"It's {'also ' if agrees else ''}{place} for {subject or 'you'}{'' if judged is None or agrees else ', though'}: "
+                f"the other {count} recent nights ranged from {low:.1f}% to {high:.1f}%.")
     return text, {"stage": night["stage"], "other_nights": count, "lowest_percentage": round(low, 1),
                   "highest_percentage": round(high, 1), "position": position}
+
+
+def stage_assessment(values, record, plan, language):
+    """Answer "is this share normal?": verdict, value, published range, own nights.
+
+    Returns (text, citations, own-night calculation), or None when no published
+    range applies (light sleep, or an age the source does not cover).
+    """
+    metric_of = {label: metric for metric, _, cn, en in STAGES for label in (cn, en)}
+    age, zh, gap = record.get("profile_age"), language == "Chinese", "" if language == "Chinese" else " "
+    places = [(value, metric_of[value["stage"]],
+               stage_reference.position(metric_of[value["stage"]], value["percentage"], age)) for value in values]
+    judged = [item for item in places if item[2]]
+    if not judged:
+        return None
+    facts = stage_facts(values, language, as_of=record.get("as_of_date"), subject=plan.subject)
+    single_period = len({value["waking_date"] for value in values}) == 1
+    one_night = single_period and "–" not in values[0]["waking_date"]
+    citations, personal, lines = [stage_reference.CITATION], None, []
+    if len(values) == 1:
+        (value, metric, place), = judged
+        personal = own_night_comparison(values, record, language, subject=plan.subject, judged=place)
+        lines = [stage_reference.verdict(metric, place, language), facts, stage_reference.reference_sentence(metric, language)]
+        if personal:
+            lines.append(personal[0])
+    else:
+        metrics = list(dict.fromkeys(metric for _, metric, _ in judged))
+        if single_period and len(metrics) == 2 and all(place == "typical" for _, _, place in judged):
+            (a, b), (c, d) = stage_reference.RANGES["deep"], stage_reference.RANGES["rem"]
+            lines.append(f"深睡和REM都挺常见的：在睡眠实验室的研究里，健康成年人的深睡大多在{a}%到{b}%之间，REM大多在{c}%到{d}%之间。[{stage_reference.CITATION}]" if zh else
+                         f"Deep and REM sleep both look typical. In sleep-lab studies, most healthy adults get about {a}% to {b}% deep sleep and {c}% to {d}% REM.[{stage_reference.CITATION}]")
+            metrics = []
+        for metric in metrics:
+            own = [place for _, name, place in judged if name == metric]
+            label = ({"deep": "深睡", "rem": "REM"} if zh else {"deep": "Deep sleep", "rem": "REM sleep"})[metric]
+            low, high = stage_reference.RANGES[metric]
+            inside = own.count("typical")
+            if single_period:
+                state = ({"typical": "挺常见的", "low": "比一般人低一些", "high": "比一般人高一些"} if zh else
+                         {"typical": "looks typical", "low": "is lower than most people get", "high": "is higher than most people get"})[own[0]]
+            else:
+                state = f"{len(own)}晚里有{inside}晚在常见范围内" if zh else f"is in the typical range on {inside} of {len(own)} nights"
+            lines.append(f"{label}{state}，健康成年人大多在{low}%到{high}%之间。[{stage_reference.CITATION}]" if zh else
+                         f"{label} {state}: most healthy adults fall between about {low}% and {high}% in sleep-lab studies.[{stage_reference.CITATION}]")
+        if any(metric == "light" for _, metric, _ in places):
+            lines.append("浅睡我没有可靠的参考范围，就不评价了。" if zh else "I don't have a reliable range for light sleep, so I'll leave that one.")
+    note, source = stage_reference.closing([place for _, _, place in judged], plan.subject, language, one_night=one_night)
+    citations.append(source)
+    text = gap.join(lines + [note])
+    return (facts + "\n\n" + text if len(values) > 1 else text), citations, personal and personal[1]
 
 
 def overview_facts(output, plan, language):
@@ -130,7 +185,7 @@ def overview_facts(output, plan, language):
         mean = (f"{value:.1f}" + ("分钟" if zh else " min")) if value is not None else ("无记录" if zh else "Unavailable")
         lines.append(f"| {period['start_date']}–{period['end_date']} | {stats['valid_nights']}/{stats['expected_nights']} | {mean} |")
     if output.get("previous"):
-        lines.append("\n" + comparison_answer(output, language))
+        lines.append("\n" + comparison_answer(output, language, subject=plan.subject))
     details = [("sleep_onset", "mean_sleep_onset", "入睡时刻", "Sleep onset", "", ""),
                ("wake_time", "mean_wake_time", "最终醒来", "Final wake-up", "", ""),
                ("awakenings", "mean_night_awakenings", "夜醒次数", "Awakenings", "次", " / night"),
@@ -199,6 +254,22 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             availability["state"] = "available"
     result["record_availability"] = availability
     issue = record_issue(latest, raw if lookups else None, plan, language)
+    if result.get("error"):
+        result["recovered_error"] = dict(result["error"])  # Outages stay visible in logs.
+    measure = application_judgment(result["question"], plan)
+    if measure and latest and latest["current"]["valid_nights"]:
+        assessed = judgment.assess(measure, latest, language, subject=plan.subject)
+        if assessed:
+            result.update(status="answered", answer=assessed[0], error=None, application_citations=assessed[1])
+            if assessed[2]:
+                result["own_night_comparison"] = assessed[2]
+        else:
+            facts = render_facts(latest, replace(plan, metrics=({"duration": "mean"}.get(measure, measure),)), language)
+            result.update(status="answered", error=None, answer=facts + ("" if zh else " ") + message("stage_limit", language))
+        result.pop("verified_record_facts", None)
+        result["answer_validation"]["fallback"] = "measure_judgment"
+        result["reply_policy"] = policy_trace("record_answer", "measure_judgment")
+        return
     scope = stage_response_scope(result["question"], plan)
     # Compose known calculations and the requested judgment as separate parts.
     # Model prose about the same unresolved judgment has no continuation slot.
@@ -207,7 +278,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         issue = record_issue(latest, raw if lookups else None, focused, language)
         values, _, _ = stage_values(focused, latest, language)
         values = stage_display_values(values, result["question"])
-        facts = stage_facts(values, language, as_of=latest.get("as_of_date"))
+        facts = stage_facts(values, language, as_of=latest.get("as_of_date"), subject=plan.subject)
         if issue:
             notice = issue[2]
             if issue[1] in {"no_records", "unavailable_record"}:
@@ -215,13 +286,22 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             tail = notice
             category, reason = issue[:2]
         else:
-            personal = own_night_comparison(values, latest, language) if scope.intent == "assessment" else None
+            assessed = stage_assessment(values, latest, plan, language) if scope.intent == "assessment" else None
+            if scope.intent == "assessment" and not assessed and set(scope.metrics) == {"light"}:
+                assessed = judgment.assess("light", latest, language, subject=plan.subject)
+            personal = own_night_comparison(values, latest, language, subject=plan.subject) if scope.intent == "assessment" and not assessed else None
             tail = ("" if scope.intent != "assessment" else
                     message("stage_limit", language) + ("" if zh else " ") + personal[0] if personal else
                     stage_limitation(language, can_compare=comparison_available(latest)))
             if personal:
                 result["own_night_comparison"] = personal[1]
             category, reason = ("knowledge_insufficient", "stage_normality") if tail else ("record_answer", "stage_lookup")
+            if assessed:
+                facts, tail = "", assessed[0]
+                category, reason = "record_answer", "stage_typical_range"
+                result["application_citations"] = assessed[1]
+                if assessed[2]:
+                    result["own_night_comparison"] = assessed[2]
         base = ((facts + (" " if not zh else "") + tail) if facts and tail and "|" not in facts else
                 "\n\n".join(part for part in (facts, tail) if part))
         parts = [part for part in (base, result.get("independent_stage_answer")) if part]
@@ -236,14 +316,19 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                 and (latest.get("previous") or {}).get("valid_nights")):
             previous_values = stage_values(focused, {"daily_records": {"current": latest["daily_records"]["previous"]}}, language)[0]
             if previous_values:
-                result["verified_record_facts"] = ("前一周是有记录的：\n\n" if zh else "The week before does have records:\n\n") + stage_facts(previous_values, language)
+                result["verified_record_facts"] = ("前一周是有记录的：\n\n" if zh else "The week before does have records:\n\n") + stage_facts(previous_values, language, subject=plan.subject)
                 result["calculations"] += previous_values
         result["answer_validation"]["fallback"] = "stage_assessment" if scope.intent == "assessment" else "stage_lookup"
-        result["reply_policy"] = policy_trace(category, reason, partial=bool(tail and values))
+        result["reply_policy"] = policy_trace(category, reason, partial=bool(tail and values and reason != "stage_typical_range"))
         if values and not scope.independent_question:
             result["status"] = "answered"
         return
     failed = result["status"] != "answered"
+    if (not failed and plain_lookup(plan) and latest and latest["current"]["valid_nights"] and lookups
+            and not re.search(r"\d|[一二两三四五六七八九十]|\b(?:once|twice|one|two|three|four|five|six|seven|eight|nine|ten|no|none|never|zero)\b|没有", result["answer"], re.I)):
+        failed = True  # The records were found, but the reply contains none of them.
+    if not failed and latest and latest["current"]["valid_nights"] and lookups and _FALSE_NO_ACCESS.search(result["answer"]) and not re.search(r"\d", result["answer"]):
+        failed = True  # "I can't access that record" is untrue: it was just fetched.
     partial = result["answer_validation"].get("status") == "partial"
     record_missing = result.get("record_part_missing")
     searches = [e.get("result") or {} for e in result["tool_events"] if e["tool"] == "search_sleep_knowledge"]
@@ -270,7 +355,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                      difference_min=None, comparison_state="not_requested")
         prior["daily_records"] = {"current": latest["daily_records"]["previous"], "previous": None}
         prior_plan = replace(plan, compare_previous=False, metrics=tuple(m for m in plan.metrics if m != "comparison"))
-        prior_facts = (stage_facts(stage_values(prior_plan, prior, language)[0], language) if stage_question(plan) else
+        prior_facts = (stage_facts(stage_values(prior_plan, prior, language)[0], language, subject=plan.subject) if stage_question(plan) else
                        render_facts(prior, prior_plan, language))
         if prior_facts:
             result["verified_record_facts"] = ("前一周是有记录的：\n\n" if zh else "The week before does have records:\n\n") + prior_facts
@@ -311,6 +396,12 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         else:
             result["verified_record_facts"] = render_facts(latest, replace(plan, metrics=metrics), language)
         result["answer_validation"]["fallback"] = "verified_current_records"
+        if plain_lookup(plan) and not issue:
+            # The question was only for data, and here it is. An apology for the
+            # model's wording would make a complete answer look like a failure.
+            result.update(status="answered", answer=result.pop("verified_record_facts"), error=None)
+            result["reply_policy"] = policy_trace("record_answer", "application_lookup")
+            return
     if issue:
         category, reason, notice = issue
         if not failed and record_missing:
@@ -338,8 +429,22 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             result["answer"] += "\n\n" + message(key, language)
             result["reply_policy"] = policy_trace("tool_failure" if knowledge_error else "knowledge_insufficient", key, partial=True)
         return
+    if latest and latest["current"]["valid_nights"] and (plan.causality_question or plan.sleep_overview or (
+            plan.task == "combined" and not plan.wants_improvement and not plan.personal_assessment and "comparison" not in plan.metrics and "extrema" not in plan.metrics)):
+        # The model's answer failed, but the question still deserves an answer
+        # rather than an apology or a list of data.
+        written = (cause_reply(result["question"], latest, language, subject=plan.subject) if plan.causality_question else
+                   overview_reply(latest, language, subject=plan.subject, caveat=True))
+        if written and not issue:
+            result.update(status="answered", answer=written[0], error=None, application_citations=written[1])
+            if plan.causality_question or latest["period"]["start_date"] == latest["period"]["end_date"]:
+                result.pop("verified_record_facts", None)  # A week keeps its table.
+            result["answer_validation"]["fallback"] = "application_cause" if plan.causality_question else "application_overview"
+            result["reply_policy"] = policy_trace("record_answer", result["answer_validation"]["fallback"])
+            return
     if code:
-        key = "knowledge_read_failure" if code in {"skill_unavailable", "knowledge_unavailable"} else "service_failure"
+        key = ("knowledge_read_failure" if code in {"skill_unavailable", "knowledge_unavailable"} else
+               "answer_unavailable" if result.get("verified_record_facts") else "service_failure")
         result["answer"] = message(key, language)
         result["reply_policy"] = policy_trace("tool_failure", key, partial=bool(result.get("verified_record_facts")))
     else:
@@ -349,6 +454,17 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         result["reply_policy"] = policy_trace("tool_failure" if key == "answer_unavailable" else "knowledge_insufficient",
                                              "answer_unavailable" if key == "answer_unavailable" else None,
                                              partial=bool(result.get("verified_record_facts")))
+
+
+_FALSE_NO_ACCESS = re.compile(
+    r"\b(?:can't|cannot|unable to|couldn't|don't have|do not have)\b.{0,20}\b(?:access|see|view|find|retrieve|open|any)\b.{0,30}\b(?:records?|data|that|night|information)\b|"
+    r"(?:无法|不能|没法|没有办法|没能).{0,6}(?:访问|读取|查看|找到|取得|获取|看到).{0,12}(?:记录|数据)", re.I)
+
+
+def plain_lookup(plan):
+    """The user asked for values only: no reason, judgment or advice."""
+    return (plan.task == "records" and not plan.wants_analysis and not plan.wants_improvement
+            and not plan.causality_question and not plan.include_rule_explanation)
 
 
 def re_has_health_citation(text):

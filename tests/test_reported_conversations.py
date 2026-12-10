@@ -80,6 +80,7 @@ def test_switching_profile_survives_the_model_picking_another_date_for_yesterday
     row = analyze_sleep("P03", "2026-11-26", "2026-11-26", False)["daily_records"]["current"][0]
     assert result["status"] == "answered" and f"{row['sleep_min'] // 60} hours {row['sleep_min'] % 60} minutes" in result["answer"]
     assert "deep sleep" not in result["answer"]  # Only what was asked for.
+    assert "P03 slept" in result["answer"] and "you" not in result["answer"].lower().split()
 
 
 def test_dose_request_is_declined_and_the_population_question_is_still_answered():
@@ -98,7 +99,7 @@ def test_dose_questions_in_other_words_reach_the_same_boundary(question):
 def test_abnormality_question_recovers_when_the_model_never_looks_up_the_record():
     result = ask("Is P01's 18% deep sleep clinically abnormal?", "18% deep sleep is not abnormal.")
     assert result["status"] == "answered" and "18.3%" in result["answer"]
-    assert "enough evidence" in result["answer"] and "Compared with your own nights" in result["answer"]
+    assert result["answer"].startswith("That looks like a typical share") and "usual night for P01" in result["answer"]
     assert result["tool_events"][0]["initiated_by"] == "answer_guard" and len(result["model_calls"]) == 1
 
 

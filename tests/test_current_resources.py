@@ -34,8 +34,8 @@ def test_current_runtime_versions_and_only_supported_prompt_are_packaged():
     session = ChatSession(object())
     skill = load_business_skill(plan_query("Explain my sleep records."))
     assert PROMPT_VERSION == session.prompt_version == "prompt-v2"
-    assert skill.version == "3.7.0"
-    assert load_knowledge().version == "sleep-knowledge-v1"
+    assert skill.version == "3.8.0"
+    assert load_knowledge().version == "sleep-knowledge-v2"
     prompts = files("sleeplens").joinpath("resources/prompts")
     assert sorted(p.name for p in prompts.iterdir() if p.name.endswith(".md")) == ["system_v2.md"]
     assert session.prompt.startswith("# SleepLens — prompt-v2")

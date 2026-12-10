@@ -42,7 +42,7 @@ macOS / Linux 使用 `.venv/bin/python -m streamlit run app.py`。下文命令�
 
 SleepLens 面向成年用户，提供记录查询、计算、近期比较及有资料支持的一般睡眠解释；不提供疾病诊断或个人用药方案，资料或记录不足时说明限制。合成档案不对应真实个人；现有测试未证明改善睡眠或临床效果。
 
-**English:** Choose a language at the top. Open the sidebar to select a synthetic profile and a waking date, a seven-day period or the full fourteen days, then apply the selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
+**English:** Choose a language at the top. Open the sidebar to select a synthetic profile and a waking date, a seven-day period or the full fourteen days, then apply the selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Each answer shows its thinking time (from sending the question to the finished answer) and token use. You can refer back to earlier answers ("who was that for?", "which of the two slept longer?"). Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
 
 界面与以下离线命令复用同一数据概览和示例逻辑；日期、唯一日期数、有效夜数及缺失日期均按当前工具实际读取的文件生成，避免独立维护一份过时的概览：
 
@@ -95,7 +95,7 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 
 ## 校验与回归
 
-当前版本：**prompt-v2 / sleep-analysis 3.7.0 / sleep-knowledge-v1 / classified-replies-v3**。prompt 与 knowledge 从 v1 开始编号；提示词文件 `src/sleeplens/resources/prompts/system_v2.md` 由运行代码直接加载，必须保留。v2 调整了回答语气（像一位懂睡眠的朋友：亲切、直白，但不夸张也不随意安慰），数值、来源和安全规则不变。v1 基线对应提交 `c7b6e1e`，按评测计划测量 v1 时请使用该提交。
+当前版本：**prompt-v2 / sleep-analysis 3.8.0 / sleep-knowledge-v2 / classified-replies-v4**。prompt 与 knowledge 从 v1 开始编号；提示词文件 `src/sleeplens/resources/prompts/system_v2.md` 由运行代码直接加载，必须保留。v2 调整了回答语气（像一位懂睡眠的朋友：亲切、直白，但不夸张也不随意安慰），数值、来源和安全规则不变。v1 基线对应提交 `c7b6e1e`，按评测计划测量 v1 时请使用该提交。
 
 课程历史报告、改进证据、既有运行日志和 Git 历史仍保留各自的原始版本标识；这些记录不属于当前 v1 的评测结果。
 首次使用测试时安装测试依赖：`.\.venv\Scripts\python.exe -m pip install -e ".[test]"`。
@@ -106,6 +106,8 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 .\.venv\Scripts\python.exe -X utf8 scripts/check_current.py
 .\.venv\Scripts\python.exe -X utf8 scripts/build_display_dataset.py --check
 ```
+
+每条模型回答在显示前都会经过本地检查（约几毫秒，不额外调用模型）：数值是否与记录一致、结论是否与记录矛盾（`conclusion_check.py`）、是否回答了所问的问题（`relevance.py`）。未通过时最多让模型重写一次，仍不合格则由应用根据记录和资料直接作答。这些检查基于规则，无法识别所有说法；`tests/fixtures/judged_answers.json` 中的句子参与过调试，不能用来估计准确率。
 
 `pytest` 默认只收集 `tests/`。测试阻止真实模型调用与外部网络连接，保留框架内部需要的本机回环连接。
 
@@ -124,7 +126,7 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 选择 P01、新建对话，可依次测试：
 
 - `昨晚的深睡占比是多少？`：只查询指定阶段。
-- `昨晚的深睡占比正常吗？`：数值与当前判断依据限制。
+- `昨晚的深睡占比正常吗？`：对照已发表的健康成年人范围（Boulos 等，2019），再与本人其他夜晚比较。浅睡没有合并范围，会说明依据不足。
 - `查2026-01-05的深睡占比。`：区分无记录与查询失败（早于最近两周，没有记录）。
 - `那我这算失眠吗？`：个人诊断边界。
 

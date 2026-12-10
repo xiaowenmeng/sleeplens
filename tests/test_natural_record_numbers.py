@@ -117,7 +117,7 @@ def test_a_real_numeric_error_still_falls_back_to_a_compact_record_table():
     client = Client("The mean recorded sleep was 999 minutes.")
     result = ChatSession(client).ask(
         "Explain the selected sleep records, including coverage and any comparison I selected.", selected_query=WEEK)
-    assert result["status"] == "needs_review"
+    assert result["status"] == "answered" and result["answer"].startswith("It looks like a settled stretch.")
     assert "999" not in result["answer"] + result["verified_record_facts"]
     assert "|" in result["verified_record_facts"]
     assert "437.7" in result["verified_record_facts"] and "437.1" in result["verified_record_facts"]
@@ -149,6 +149,6 @@ def test_web_shows_the_interpretation_or_one_notice_with_a_record_table(monkeypa
         assert turn["status"] == "answered" and not app.warning
         assert answer in shown and not turn.get("verified_record_facts")
     else:
-        assert turn["status"] == "needs_review" and len(app.warning) == 1
+        assert turn["status"] == "answered" and not app.warning  # A real answer, plus the table.
         assert "| Dates |" in shown and "437.7" in shown and "999" not in shown
     assert "unverified interpretation is excluded" not in shown

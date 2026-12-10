@@ -12,6 +12,42 @@ _ENGLISH_DATE = re.compile(
     rf"\b(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m2>{_MONTH})\b(?:,?\s+(?P<y2>\d{{4}}))?", re.I)
 
 
+_WEEKDAYS = {name: number for number, names in enumerate((
+    "monday mon 一", "tuesday tue tues 二", "wednesday wed 三", "thursday thu thurs 四", "friday fri 五", "saturday sat 六", "sunday sun 日 天")) for name in names.split()}
+_WEEKDAY = re.compile(
+    r"(?<!每)(?<!每个)(?P<which>上|这|本)?(?:个)?(?:周|星期|礼拜)(?P<zh>[一二三四五六日天])(?!\s*(?:到|至|-|—))(?P<zhnight>(?:的)?(?:晚上|夜里|夜晚|晚))?|"
+    r"\b(?P<last>last |on |this )?(?P<en>monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri)\b(?!s|\s*(?:to|through|-|–))(?P<ennight> (?:night|evening))?", re.I)
+_COUNT = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7}
+_AGO = re.compile(r"\b(?P<en>\d{1,2}|one|two|three|four|five|six|seven) (?P<unit>days?|nights?) ago\b|(?P<zh>\d{1,2}|[一两二三四五六七])\s*(?:天|晚)(?:之)?前(?!后|的?(?:记录|数据)?(?:到|至))", re.I)
+
+
+def _relative_day(question, today):
+    """"On Monday", "Monday night", "two nights ago": one waking date, or None.
+
+    A named night ends the next morning, like "December 7 night". A bare weekday
+    is the most recent such waking date, today included.
+    """
+    if re.search(r"(?:周|星期|礼拜)[一二三四五六日天]\s*(?:到|至|-|—)|day\s*(?:to|through|-|–)\s*\w+day\b", question, re.I):
+        return None  # A range such as "Monday to Friday" is not one night.
+    if len(list(_WEEKDAY.finditer(question))) == 1 and (match := _WEEKDAY.search(question)):
+        target = _WEEKDAYS[(match["zh"] or match["en"]).lower()]
+        if match["which"] == "上":
+            day = today - timedelta(days=today.weekday() + 7 - target)
+        else:
+            day = today - timedelta(days=(today.weekday() - target) % 7)
+        if match["zhnight"] or match["ennight"]:
+            # "Monday night" ended on Tuesday; tonight's has not happened.
+            day = day + timedelta(days=1) if day < today else day - timedelta(days=6)
+        return day
+    if match := _AGO.search(question):
+        raw = (match["en"] or match["zh"]).lower()
+        count = int(raw) if raw.isdigit() else _COUNT[raw]
+        # "One night ago" is last night, which ended this morning.
+        nights = (match["unit"] or "").lower().startswith("night") or "晚" in match.group()
+        return today - timedelta(days=count - 1 if nights else count)
+    return None
+
+
 def _within(anchors, year, month, day):
     try:
         return min(anchors) <= date(year, month, day) <= max(anchors)
@@ -94,6 +130,9 @@ def explicit_period(question, *, today, selection=None, previous=None):
         # evening, i.e. the one the user woke from this morning.
         if re.search(r"昨天|昨日|yesterday", question, re.I):
             return (today.isoformat(), today.isoformat()), "yesterday", None
+        relative = _relative_day(question, today)
+        if relative:
+            return (relative.isoformat(), relative.isoformat()), "relative_day", None
         if re.search(r"(?<!\d)\d{1,2}\s*(?:日|号)(?!\d)", question):
             return None, "day_without_month", "missing_month"
         return None, None, None

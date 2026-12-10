@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.presentation import record_summary
 from sleeplens.application_dialogue import is_product_description
+from sleeplens.conclusion_check import conclusion_problem
 from sleeplens.record_grounding import NUMBER, QUANTITIES, cited_quantity_supported, health_context, record_validation_text, supports_measurement, validate_record_claims, discourse_quantity, product_definition_quantity
 
 
@@ -385,7 +386,7 @@ def contradicts_coffee_context(text, plan):
 
 
 def supported_answer_blocks(text, *, knowledge, available_ids, health_references,
-                            policy_references, record_output, plan, require_removal=True):
+                            policy_references, record_output, plan, require_removal=True, question=""):
     """Keep independently checkable paragraphs after bounded repair fails.
 
     Never add/replace a source or manufacture a sentence. Uncited contextual
@@ -419,6 +420,8 @@ def supported_answer_blocks(text, *, knowledge, available_ids, health_references
             continue
         if validate_record_text(block, record_output, require_summary=False,
                                 health_references=health_references, policy_references=policy_references):
+            continue
+        if conclusion_problem(block, record_output, question):
             continue
         plain = re.sub(r"\[[BH]\d+:[A-Za-z0-9_-]+\]", "", block).strip()
         if re.fullmatch(r"(?:#{1,6}\s+[^\n]+|\*\*[^*\n]+\*\*)", plain):
@@ -476,6 +479,8 @@ def needs_health_evidence(question, answer):
 
 def needs_health_for_task(question, answer, plan, has_health_citation):
     """Do not confuse product limitations or offers of help with health advice."""
+    # "a normal night for you" compares with the person's own records.
+    answer = re.sub(r"\b(?:an? )?(?:pretty |fairly |quite )?(?:normal|typical|usual|regular|average) (?:night|week|amount|time)?\s*(?:for|by) (?:you|your own standards|P0[123])\b|(?:对你来说|跟(?:你)?平时(?:相比|比)?)[^。，]{0,6}(?:正常|差不多)", "", answer, flags=re.I)
     if _has_medicine_quantity(answer) or _has_diagnosis(answer):
         return True
     answer = _assertion_text(answer)

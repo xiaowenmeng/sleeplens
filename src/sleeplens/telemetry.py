@@ -72,6 +72,11 @@ def validation_code(reason):
         except (ValueError, KeyError, IndexError, TypeError):
             pass
     for prefix, code in (
+        ("Does not answer the question", "off_topic"),
+        ("Contradicted conclusion", "contradicted_conclusion"),
+        ("Unsupported reassurance", "unsupported_reassurance"),
+        ("Unsupported alarm", "unsupported_alarm"),
+        ("Unsupported cause", "unsupported_cause"),
         ("The record quantity", "record_quantity_mismatch"),
         ("Quantity '", "unsupported_quantity"),
         ("No usable record", "missing_record_evidence"),

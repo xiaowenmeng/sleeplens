@@ -157,8 +157,8 @@ def _stage_answer(question, day):
 
 
 @pytest.mark.parametrize("question, gap, own", [
-    ("Was my deep sleep percentage normal on 2026-11-20?", "enough evidence", "Compared with your own nights"),
-    ("2026-11-20的深睡占比正常吗？", "足够依据", "跟你自己比"),
+    ("Was my deep sleep percentage normal on 2026-11-20?", "typical share of deep sleep", "for you, though: the other 13"),
+    ("2026-11-20的深睡占比正常吗？", "深睡占比挺常见的", "不过跟你自己比，这晚偏低"),
 ])
 def test_normality_question_compares_with_the_persons_own_nights(monkeypatch, question, gap, own):
     monkeypatch.setattr("sleeplens.agent.berlin_today", lambda: TODAY)
@@ -192,7 +192,8 @@ def test_questions_about_own_sleep_use_records_and_have_an_answer_goal(question)
     plan = plan_query(question, today=date(2026, 12, 10), selected_query=week)
     response = build_response_plan(question, plan, week)
     assert plan.task == "combined" and "records" in response["evidence"]
-    assert "first sentence must answer the question" in response["answer_goal"]
+    # Single-measure judgments are written by the application; the rest get a goal.
+    assert "first sentence must answer the question" in response.get("answer_goal", "") or "application writes this answer" in response["stage_goal"]
 
 
 @pytest.mark.parametrize("question, task", [

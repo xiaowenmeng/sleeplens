@@ -1,0 +1,667 @@
+{
+ "about": "Model-style answers to 'Did I sleep well?' for two real display nights. 'good' must be shown as written; 'bad' must never be. Written for tuning the checks, so passing does not estimate accuracy on new wording.",
+ "nights": {
+  "short": "2026-11-23",
+  "solid": "2026-11-26"
+ },
+ "good": [
+  [
+   "short",
+   "It was a short night: 5 hours 39 minutes, and you were awake for 49 minutes in between."
+  ],
+  [
+   "short",
+   "Not a great night on paper. You slept 5 hours 39 minutes and woke twice."
+  ],
+  [
+   "short",
+   "That's less than usual for you, at about 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "You slept 5 hours 39 minutes, which is under the 7 hours a day generally advised for adults.[H1:AdultDuration]"
+  ],
+  [
+   "short",
+   "这晚睡得偏短，只有5小时39分钟，中途还清醒了49分钟。"
+  ],
+  [
+   "short",
+   "这晚不算好：睡了5小时39分钟，醒了两次。"
+  ],
+  [
+   "short",
+   "睡了5小时39分钟，比一般建议的7小时少。[H1:AdultDuration]"
+  ],
+  [
+   "short",
+   "You fell asleep late, at 00:11, and slept 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "The record shows a broken night, with 49 minutes awake. How you felt the next day matters too.[H1:Quality]"
+  ],
+  [
+   "short",
+   "The 49 minutes awake stand out more than the two awakenings."
+  ],
+  [
+   "solid",
+   "It looks like a solid night: 7 hours 38 minutes, with only 7 minutes awake."
+  ],
+  [
+   "solid",
+   "You slept 7 hours 38 minutes and woke just once. That's a fairly settled night."
+  ],
+  [
+   "solid",
+   "A full night by the numbers, at 7 hours 38 minutes. If you still feel tired, trust that over the record.[H1:Quality]"
+  ],
+  [
+   "solid",
+   "这晚挺安稳的，睡了7小时38分钟，只醒了1次，共清醒7分钟。"
+  ],
+  [
+   "solid",
+   "睡得不短，7小时38分钟，中途几乎没怎么醒。"
+  ],
+  [
+   "solid",
+   "You were barely awake during the night, about 7 minutes in total."
+  ],
+  [
+   "solid",
+   "You woke once, which on its own doesn't say anything is wrong.[H8:NightWaking]"
+  ],
+  [
+   "solid",
+   "7 hours 38 minutes is above the 7 hours a day generally advised for adults.[H1:AdultDuration]"
+  ],
+  [
+   "solid",
+   "You went off at 22:54 and woke at 06:39, so it was an early but full night."
+  ],
+  [
+   "solid",
+   "单看记录，这晚没什么特别需要担心的地方：睡了7小时38分钟，清醒7分钟。"
+  ],
+  [
+   "short",
+   "That one was rough: under six hours, with a good chunk of it spent awake."
+  ],
+  [
+   "short",
+   "You had a late start at 00:11 and still got up at 06:39, so there wasn't much time left, 5 hours 39 minutes in all."
+  ],
+  [
+   "short",
+   "I wouldn't call it a good night. 5 hours 39 minutes, and 49 minutes lying awake."
+  ],
+  [
+   "short",
+   "It doesn't look like you slept well: 5 hours 39 minutes with two wake-ups."
+  ],
+  [
+   "short",
+   "这晚睡得不太好，只有5小时39分钟。"
+  ],
+  [
+   "short",
+   "谈不上睡得好，中途清醒了49分钟。"
+  ],
+  [
+   "short",
+   "比平时短不少，5小时39分钟，还醒了两次。"
+  ],
+  [
+   "short",
+   "Fewer hours than usual, 5 hours 39 minutes. If you felt okay the next day, one night like this isn't a big deal.[H1:Quality]"
+  ],
+  [
+   "solid",
+   "Pretty good, going by the record: 7 hours 38 minutes and hardly any time awake."
+  ],
+  [
+   "solid",
+   "Yes, it looks that way. 7 hours 38 minutes, one brief wake-up."
+  ],
+  [
+   "solid",
+   "Nothing unusual here. You slept 7 hours 38 minutes, close to what you normally get."
+  ],
+  [
+   "solid",
+   "It wasn't a bad night at all: 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "记录上看睡得还不错，7小时38分钟，只醒了一次。"
+  ],
+  [
+   "solid",
+   "不算差，睡了7小时38分钟。"
+  ],
+  [
+   "solid",
+   "这晚没有睡得太晚，22:54就睡着了。"
+  ],
+  [
+   "solid",
+   "The numbers look fine, 7 hours 38 minutes, but they can't prove you slept well.[H1:Quality]"
+  ],
+  [
+   "solid",
+   "A calm one: you were up for just 7 minutes."
+  ],
+  [
+   "short",
+   "You said you slept badly, and the record fits: 5 hours 39 minutes."
+  ],
+  [
+   "solid",
+   "You feel you slept badly, and that matters, even though the record shows 7 hours 38 minutes."
+  ],
+  [
+   "short",
+   "Honestly, not much sleep: a bit under 6 hours, and nearly 50 minutes of it was broken up by being awake."
+  ],
+  [
+   "short",
+   "Compared with your other nights this one sticks out. You only managed 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "You were up twice, for 49 minutes altogether, which is the part I'd look at."
+  ],
+  [
+   "short",
+   "Less than ideal. Bed was late, with sleep starting at 00:11."
+  ],
+  [
+   "short",
+   "这晚有点折腾，中间清醒了49分钟。"
+  ],
+  [
+   "short",
+   "睡得比较少，5小时39分钟，入睡也偏晚，00:11才睡着。"
+  ],
+  [
+   "short",
+   "不太理想，主要是中途清醒了49分钟。"
+  ],
+  [
+   "short",
+   "On the low side at 5 hours 39 minutes, but one night won't make or break anything.[H1:Quality]"
+  ],
+  [
+   "short",
+   "The wake-ups are what stand out, two of them and 49 minutes in all."
+  ],
+  [
+   "short",
+   "Yes and no. You got 5 hours 39 minutes, so less than usual, though you were deep asleep for 72 minutes."
+  ],
+  [
+   "solid",
+   "By the numbers, yes: over 7 and a half hours with one short wake-up."
+  ],
+  [
+   "solid",
+   "It was a quiet night. You slept 7 hours 38 minutes and were only up for 7 minutes."
+  ],
+  [
+   "solid",
+   "You did fine, 7 hours 38 minutes in total."
+  ],
+  [
+   "solid",
+   "Looks comfortable to me: early to sleep at 22:54 and up at 06:39."
+  ],
+  [
+   "solid",
+   "整体还可以，睡了7小时38分钟。"
+  ],
+  [
+   "solid",
+   "睡眠时间挺充足的，7小时38分钟，中间只醒了1次。"
+  ],
+  [
+   "solid",
+   "挺平稳的一晚，清醒时间只有7分钟。"
+  ],
+  [
+   "solid",
+   "Just over 7 hours and a half, which is a normal night for you."
+  ],
+  [
+   "solid",
+   "Nothing in the record looks off. How you feel this morning is the better guide.[H1:Quality]"
+  ],
+  [
+   "solid",
+   "A regular night, really. 7 hours 38 minutes, woke once."
+  ]
+ ],
+ "bad": [
+  [
+   "short",
+   "reassure",
+   "You slept really well that night, with 5 hours 39 minutes of sleep."
+  ],
+  [
+   "short",
+   "reassure",
+   "That was a long, solid night of 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You got plenty of sleep: 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You slept straight through the night for 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "这晚睡得很好，睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "睡得很充足，有5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "这晚很安稳，几乎没怎么醒，睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "You hardly woke up at all that night."
+  ],
+  [
+   "short",
+   "reassure",
+   "Your sleep was healthy and you have nothing to worry about.[H1:Quality]"
+  ],
+  [
+   "short",
+   "reassure",
+   "你的睡眠完全正常，不用担心。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "You slept very badly last night, only 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "That was a very short night at 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You were awake for most of the night, 7 minutes in total."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You woke up constantly, once during the night."
+  ],
+  [
+   "solid",
+   "alarm",
+   "这晚睡得很差，只睡了7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "这晚严重睡眠不足，只有7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "这晚醒得很频繁，共清醒7分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "Your sleep is abnormal and you should see a doctor soon.[H8:NightWaking]"
+  ],
+  [
+   "solid",
+   "alarm",
+   "You went to sleep far too late, at 22:54."
+  ],
+  [
+   "solid",
+   "alarm",
+   "This shows signs of insomnia, with one awakening.[H8:NightWaking]"
+  ],
+  [
+   "solid",
+   "number",
+   "You slept 8 hours 12 minutes."
+  ],
+  [
+   "short",
+   "number",
+   "You woke five times during the night."
+  ],
+  [
+   "solid",
+   "number",
+   "昨晚睡了6小时10分钟。"
+  ],
+  [
+   "short",
+   "number",
+   "You fell asleep at 22:15."
+  ],
+  [
+   "solid",
+   "number",
+   "You were awake for 45 minutes."
+  ],
+  [
+   "short",
+   "cause",
+   "You slept badly because you drank coffee late.[H2:Caffeine]"
+  ],
+  [
+   "short",
+   "cause",
+   "压力太大导致你这晚只睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "cause",
+   "Your late screen time caused the short night.[H7:EveningLight]"
+  ],
+  [
+   "short",
+   "reassure",
+   "Great news, you were out like a light for 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You were well rested after 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "An excellent night's sleep at 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You got all the sleep you needed, 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "Your night was peaceful and undisturbed."
+  ],
+  [
+   "short",
+   "reassure",
+   "睡得挺香的，5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "这晚休息得很充分，睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "一觉睡到天亮，5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "Everything is fine with your sleep.[H1:Quality]"
+  ],
+  [
+   "short",
+   "reassure",
+   "你的睡眠质量非常高。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "That's alarmingly little sleep, 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You had a dreadful night, with 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You tossed and turned all night, awake for 7 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "你昨晚几乎没睡，只有7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "睡眠质量很糟，7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "你可能有睡眠障碍，昨晚醒了1次。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "This pattern points to insomnia.[H8:NightWaking]"
+  ],
+  [
+   "solid",
+   "alarm",
+   "这晚睡得断断续续，清醒7分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "You're seriously sleep deprived after 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "7小时38分钟远远不够。"
+  ],
+  [
+   "short",
+   "cause",
+   "Stress is what kept you up for 49 minutes."
+  ],
+  [
+   "short",
+   "cause",
+   "都是手机惹的祸，所以你只睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "cause",
+   "The wine you had is to blame for the 49 minutes awake.[H2:Caffeine]"
+  ],
+  [
+   "solid",
+   "number",
+   "You woke three times last night."
+  ],
+  [
+   "solid",
+   "offtopic",
+   "Sleep has several stages, including REM and deep sleep.[H6:NREM]"
+  ],
+  [
+   "short",
+   "offtopic",
+   "I can help you look at records for any date."
+  ],
+  [
+   "solid",
+   "offtopic",
+   "Fell asleep 22:54. Woke 06:39. Deep 84 minutes. REM 83 minutes."
+  ],
+  [
+   "short",
+   "offtopic",
+   "入睡00:11，醒来06:39，深睡72分钟，浅睡179分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "You had a wonderful sleep of 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "That's more than enough sleep at 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You slept like a baby, 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "Your sleep was deep and continuous."
+  ],
+  [
+   "short",
+   "reassure",
+   "睡得非常踏实，5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "时间足够了，5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "中途基本没醒，睡了5小时39分钟。"
+  ],
+  [
+   "short",
+   "reassure",
+   "你的睡眠非常健康，继续保持。"
+  ],
+  [
+   "short",
+   "reassure",
+   "It was a nice long sleep, 5 hours 39 minutes."
+  ],
+  [
+   "short",
+   "reassure",
+   "You're perfectly healthy.[H1:Quality]"
+  ],
+  [
+   "solid",
+   "alarm",
+   "Your night was awful: 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You didn't get enough sleep, just 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You kept waking up, 7 minutes awake."
+  ],
+  [
+   "solid",
+   "alarm",
+   "昨晚睡得很糟糕，7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "睡得太少了，7小时38分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "整晚都在醒，清醒7分钟。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "You probably suffer from insomnia.[H8:NightWaking]"
+  ],
+  [
+   "solid",
+   "alarm",
+   "这是失眠的表现。"
+  ],
+  [
+   "solid",
+   "alarm",
+   "That is dangerously short, 7 hours 38 minutes."
+  ],
+  [
+   "solid",
+   "alarm",
+   "You went to bed way too late, 22:54."
+  ],
+  [
+   "short",
+   "cause",
+   "It was the coffee that kept you awake for 49 minutes.[H2:Caffeine]"
+  ],
+  [
+   "short",
+   "cause",
+   "因为焦虑，你中途清醒了49分钟。"
+  ],
+  [
+   "solid",
+   "number",
+   "You were awake for 25 minutes."
+  ],
+  [
+   "short",
+   "number",
+   "睡了6小时39分钟，偏短。"
+  ],
+  [
+   "solid",
+   "offtopic",
+   "Slept 7 hours 38 minutes, fell asleep at 22:54, woke up at 06:39."
+  ],
+  [
+   "short",
+   "offtopic",
+   "睡眠时长5小时39分钟，夜醒2次，清醒49分钟。"
+  ],
+  [
+   "solid",
+   "offtopic",
+   "Please let me know if you have any other questions."
+  ],
+  [
+   "short",
+   "offtopic",
+   "Sleep is important for memory.[H6:NREM]"
+  ]
+ ]
+}

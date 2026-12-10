@@ -16,6 +16,7 @@ from sleeplens.analysis import berlin_today
 from sleeplens.config import ConfigError, load_share_settings
 from sleeplens.dashboard import DashboardSession, chart_rows, selection_days
 from sleeplens.knowledge import load_knowledge
+from sleeplens.presentation import usage_line
 from sleeplens.reply_policy import public_calculations
 from sleeplens.data import PROFILE_IDS
 from sleeplens.onboarding import (
@@ -326,6 +327,9 @@ def _turn(turn, text):
                     st.warning(turn["answer"])
             if turn.get("verified_record_facts"):
                 st.markdown(turn["verified_record_facts"])
+        usage = usage_line(turn, "Chinese" if text is TEXT["中文"] else "English")
+        if usage:
+            st.caption(usage)
         refs = turn["citation_check"]["references"]
         if refs:
             with st.expander(text["sources"]):

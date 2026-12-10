@@ -112,7 +112,7 @@ def test_blocked_stage_grading_preserves_actual_minutes_and_calculated_share():
     assert f"{row['deep_sleep_min']}" in result["answer"]
     assert f"{row['deep_sleep_min'] / row['sleep_min'] * 100:.1f}%" in result["answer"]
     assert "已经达标" not in result["answer"] and "依据核对" not in result["answer"]
-    assert not result["citation_check"]["references"]
+    assert {r["citation_id"] for r in result["citation_check"]["references"]} == {"H12:StageShares", "H1:Quality"}
 
 
 def test_blocked_general_question_gets_product_limit_and_next_step():
@@ -130,13 +130,12 @@ def test_no_records_fallback_does_not_replace_the_requested_date():
     assert "67" not in result["answer"]
 
 
-def test_model_failure_still_explains_what_is_needed_without_claiming_no_records():
+def test_model_failure_does_not_stop_a_stage_judgment():
     result = ChatSession(Client(ModelError("unavailable"))).ask("我的深睡占比正常吗？", selected_query=DAY)
-    assert result["error"]["code"] == "model_error"
-    assert result["answer_validation"]["fallback"] == "stage_assessment"
-    assert "再试" in result["answer"] and "没有可用睡眠记录" not in result["answer"]
-    assert result["record_availability"]["state"] == "not_queried"
-    assert not result["citation_check"]["references"]
+    assert result["recovered_error"]["code"] == "model_error"  # Still visible in the trace.
+    assert result["status"] == "answered" and result["answer_validation"]["fallback"] == "stage_assessment"
+    assert result["answer"].startswith("深睡占比挺常见的。") and "再试" not in result["answer"]
+    assert result["tool_events"][-1]["initiated_by"] == "application_recovery"
 
 
 @pytest.mark.parametrize("missing", ["stage", "zero_total"])
@@ -202,6 +201,6 @@ def test_web_displays_fallback_as_an_answer_with_its_sources(monkeypatch, tmp_pa
     assert turn["answer_validation"]["fallback"] == "stage_assessment"
     assert "[B1:ProductStages]" not in shown
     has_source = bool(turn["citation_check"]["references"])
-    assert ("SleepLens record definitions" in shown) is has_source
+    assert ("Sleep stages in healthy adults" in shown.split("Sources")[-1] and "[2]" in shown) is has_source
     assert ("[1]" in shown) is has_source
     assert "依据核对" not in shown and "AI could not finish this request" not in shown

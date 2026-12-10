@@ -72,8 +72,8 @@ def test_verified_comparison_survives_a_rejected_comparison_narrative(advice):
     session = ChatSession(client)
     first = session.ask("查2026-10-19至2026-10-25平均睡眠", selected_query=WEEK)
     second = session.ask("和前一周比较一下", selected_query=WEEK)
-    assert first["status"] == "answered" and second["status"] == "needs_review"
-    assert "前一周是约7小时" in second["verified_record_facts"]
+    assert first["status"] == "answered" and second["status"] == "answered"
+    assert "前一周是约7小时" in second["answer"] and "999" not in second["answer"]
     third = session.ask(FOLLOWUP, selected_query=COMPARED)
     assert third["query_plan"]["compare_previous"] is True
     assert third["record_context"]["source"] == "history"
