@@ -73,7 +73,7 @@ def test_verified_comparison_survives_a_rejected_comparison_narrative(advice):
     first = session.ask("查2026-10-19至2026-10-25平均睡眠", selected_query=WEEK)
     second = session.ask("和前一周比较一下", selected_query=WEEK)
     assert first["status"] == "answered" and second["status"] == "needs_review"
-    assert "420" in second["verified_record_facts"]
+    assert "前一周是约7小时" in second["verified_record_facts"]
     third = session.ask(FOLLOWUP, selected_query=COMPARED)
     assert third["query_plan"]["compare_previous"] is True
     assert third["record_context"]["source"] == "history"
@@ -84,7 +84,15 @@ def test_verified_comparison_survives_a_rejected_comparison_narrative(advice):
     if advice == GOOD:
         assert third["status"] == "answered" and "保持规律" in third["answer"]
     else:
-        assert "390" in third["verified_record_facts"] and "420" in third["verified_record_facts"]
+        assert "6小时30分钟" in third["verified_record_facts"] and "前一周是约7小时" in third["verified_record_facts"]
+
+
+def assert_only_fresh_records_for(selection, result):
+    """Any numbers shown must come from a lookup made in this turn for this scope."""
+    lookups = [event for event in result["tool_events"] if event["tool"] == "analyze_sleep"]
+    assert lookups and lookups[-1]["result"]["profile_id"] == selection["profile_id"]
+    assert lookups[-1]["result"]["period"] == {"start_date": selection["start_date"], "end_date": selection["end_date"]}
+    assert result["record_context"]["source"] == "current_tool" and result["record_context"]["scope_matches"] is True
 
 
 def test_expired_record_cache_keeps_scope_but_cannot_supply_old_values():
@@ -97,8 +105,7 @@ def test_expired_record_cache_keeps_scope_but_cannot_supply_old_values():
     session.ask("你好", selected_query=COMPARED)
     result = session.ask(FOLLOWUP, selected_query=COMPARED)
     assert result["query_plan"]["compare_previous"] is True
-    assert not result.get("verified_record_facts")
-    assert result["record_context"]["scope_matches"] is False
+    assert_only_fresh_records_for(COMPARED, result)
 
 
 @pytest.fixture(autouse=True)
@@ -130,9 +137,9 @@ def test_failed_advice_keeps_matching_history_records_including_the_comparison()
     assert result["status"] == "needs_review"
     assert result["answer_validation"]["repairs"]
     facts = result["verified_record_facts"]
-    assert all(value in facts for value in ["390", "420", "30", "7/7"])
+    assert all(value in facts for value in ["6小时30分钟", "前一周是约7小时", "少了约30分钟"])
     assert "999" not in facts and "90分钟" not in result["answer"]
-    assert "建议" in result["answer"] and "已核实的记录" in result["answer"]
+    assert "建议" in result["answer"] and "看看记录" in result["answer"]
     assert result["reply_policy"]["partial"] is True
 
 
@@ -142,7 +149,7 @@ def test_model_presentation_refinement_keeps_the_confirmed_comparison_in_fallbac
     session, _, _ = seed(search, BAD, BAD)
     result = session.ask(FOLLOWUP, selected_query=COMPARED)
     assert result["query_plan"]["compare_previous"] is True
-    assert "420" in result["verified_record_facts"] and "30" in result["verified_record_facts"]
+    assert "前一周是约7小时" in result["verified_record_facts"] and "少了约30分钟" in result["verified_record_facts"]
 
 
 @pytest.mark.parametrize("selection", [
@@ -152,9 +159,8 @@ def test_model_presentation_refinement_keeps_the_confirmed_comparison_in_fallbac
 def test_selection_change_cannot_reuse_the_previous_record_summary(selection):
     session, client, _ = seed(tool("search_sleep_knowledge", {"query": "sleep routine"}), BAD, BAD)
     result = session.ask(FOLLOWUP, selected_query=selection)
-    assert not result.get("verified_record_facts")
-    assert "390" not in result["answer"] and "420" not in result["answer"]
-    assert result["record_context"]["scope_matches"] is False
+    assert_only_fresh_records_for(selection, result)
+    assert not any(old in result["answer"] for old in ("390", "420", "6小时30分钟", "7小时"))
 
 
 def test_fresh_lookup_failure_has_priority_over_previously_valid_history(monkeypatch):
@@ -178,8 +184,8 @@ def test_fresh_lookup_failure_has_priority_over_previously_valid_history(monkeyp
 def test_explicit_new_comparison_scope_uses_only_the_new_lookup():
     session, client, _ = seed(tool("analyze_sleep", WEEK), BAD, BAD)
     result = session.ask("不比较前一周，只结合这段记录给改善建议", selected_query=WEEK)
-    assert "390" in result["verified_record_facts"]
-    assert "420" not in result["verified_record_facts"] and "30.0" not in result["verified_record_facts"]
+    assert "6小时30分钟" in result["verified_record_facts"]
+    assert not any(old in result["verified_record_facts"] for old in ("420", "30.0", "前一周", "少了"))
 
 
 def test_general_health_question_does_not_get_an_unrequested_record_fallback():

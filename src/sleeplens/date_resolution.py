@@ -3,6 +3,30 @@ import re
 from datetime import date, timedelta
 
 
+MONTHS = {name: number for number, names in enumerate((
+    "january jan", "february feb", "march mar", "april apr", "may", "june jun", "july jul", "august aug",
+    "september sept sep", "october oct", "november nov", "december dec"), 1) for name in names.split()}
+_MONTH = "|".join(sorted(MONTHS, key=len, reverse=True))
+_ENGLISH_DATE = re.compile(
+    rf"\b(?P<m1>{_MONTH})\.?\s+(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?(?!\d|:)(?:,?\s+(?P<y1>\d{{4}}))?\b|"
+    rf"\b(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m2>{_MONTH})\b(?:,?\s+(?P<y2>\d{{4}}))?", re.I)
+
+
+def _within(anchors, year, month, day):
+    try:
+        return min(anchors) <= date(year, month, day) <= max(anchors)
+    except ValueError:
+        return False
+
+
+def _recent_year(year, month, day, today):
+    """In early January, "December 28" without a year means last December."""
+    try:
+        return year - 1 if date(year, month, day) > today + timedelta(days=1) and date(year - 1, month, day) <= today else year
+    except ValueError:
+        return year
+
+
 def explicit_period(question, *, today, selection=None, previous=None):
     """Return (period, source, error); never fall back after an invalid date.
 
@@ -43,7 +67,18 @@ def explicit_period(question, *, today, selection=None, previous=None):
             except ValueError:
                 pass
         year = candidates[0].year if len(candidates) == 1 else default_year
-        matches.append((match.start(), match.end(), (year, month, day), "context_year" if anchors else "current_year"))
+        matches.append((match.start(), match.end(), (_recent_year(year, month, day, today), month, day), "context_year" if anchors else "current_year"))
+    for match in _ENGLISH_DATE.finditer(question):
+        name = match["m1"] or match["m2"]
+        if name == "may":
+            continue  # "I may 2..." is a verb; the month is capitalized.
+        month, day, year = MONTHS[name.lower()], int(match["d1"] or match["d2"]), match["y1"] or match["y2"]
+        if year:
+            matches.append((match.start(), match.end(), (int(year), month, day), "explicit_year"))
+        else:
+            inside = [y for y in years if anchors and _within(anchors, y, month, day)]
+            chosen = inside[0] if len(inside) == 1 else _recent_year(default_year, month, day, today)
+            matches.append((match.start(), match.end(), (chosen, month, day), "context_year" if anchors else "current_year"))
     if not matches:
         if re.search(r"今晚|今夜|今天晚上|\btonight\b|\bthis evening\b", question, re.I):
             day = today + timedelta(days=1)
@@ -72,7 +107,7 @@ def explicit_period(question, *, today, selection=None, previous=None):
     if len(days) == 1:
         day = days[0]
         tail = question[matches[0][1]:]
-        abbreviated_end = re.match(r"\s*(?:到|至|—|–|~|-)\s*(\d{1,2})\s*(?:日|号)?(?!\d)", tail)
+        abbreviated_end = re.match(r"\s*(?:到|至|—|–|~|-|to\b|through\b|until\b)\s*(\d{1,2})\s*(?:日|号|st|nd|rd|th)?(?!\d)", tail)
         if abbreviated_end:
             try:
                 end = date(day.year, day.month, int(abbreviated_end.group(1)))
@@ -82,7 +117,9 @@ def explicit_period(question, *, today, selection=None, previous=None):
                 return None, "explicit_date_range", "unsupported_range"
             return (day.isoformat(), end.isoformat()), "explicit_date_range", None
         # With an explicit evening, the associated waking date is next day.
-        if re.match(r"\s*(?:的)?(?:晚上|当晚|夜里)", tail):
+        before = question[:matches[0][0]]
+        if (re.match(r"\s*(?:的)?(?:晚上|当晚|夜里)", tail) or re.match(r"\s*(?:at\s+)?(?:night|evening)\b", tail, re.I)
+                or re.search(r"\b(?:night|evening) of\s*(?:the\s*)?$", before, re.I)):
             try:
                 day += timedelta(days=1)
             except OverflowError:

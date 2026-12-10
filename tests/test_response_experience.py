@@ -116,7 +116,7 @@ def test_requested_mean_and_nightly_detail_are_both_retained():
     output = analyze_sleep(**DISPLAY_WEEK, today=DISPLAY_TODAY)
     plan = plan_query("给出所选这周平均深睡时长，并逐夜列出。", today=DISPLAY_TODAY, selected_query=DISPLAY_WEEK)
     answer = render_facts(output, plan, "Chinese")
-    assert "平均每晚深睡" in answer and "|" in answer
+    assert "每晚深睡约78分钟" in answer and "|" in answer
 
 
 def test_nightly_onsets_do_not_explain_internal_average_algorithm():

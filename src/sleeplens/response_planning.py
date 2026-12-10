@@ -28,6 +28,42 @@ PLAN_SCHEMA = {
 }
 
 
+def answer_goal(plan, intent, records):
+    """What a useful answer to this kind of question contains, in plain words."""
+    rule = ("The first sentence must answer the question exactly as asked, in everyday words. "
+            "Every later sentence must add something the user can use; cut the rest. ")
+    if plan.experience_reply:
+        return rule + "Say what their new report changes about the picture."
+    if plan.causality_question:
+        return rule + (
+            "Say plainly what the records do show about that night or period that bears on the reason (timing, time awake, "
+            "how it differs from their other nights) and that records alone cannot prove a cause. Then name at most two "
+            "possibilities the supplied passages support, worded as possibilities, and ask about the likeliest one.")
+    if plan.wants_improvement or intent == "advice":
+        return rule + (
+            "Name the one thing to try first, specific enough to do tonight, and say briefly why it fits what they told you "
+            "or what their record shows. Add a second only if it is clearly useful. No general list of sleep tips.")
+    if plan.personal_assessment:
+        return rule + (
+            "Give the closest supported judgment, not just numbers: how their average sits against the general adult "
+            "reference if H1:AdultDuration was supplied, with its daily scope kept, plus what would matter more "
+            "(how rested they feel). Say in one clause what this cannot settle.")
+    if records and "comparison" in plan.metrics and plan.compare_previous is not False:
+        return rule + "Follow comparison_goal."
+    if plan.sleep_overview or (records and intent == "interpretation"):
+        return rule + (
+            "Give an overall read in words first (a steady week, a short night, a lot of time awake), then the one or two "
+            "values that justify it, then the single most noteworthy night or detail. Do not walk through every metric, and "
+            "do not use {{sleep_summary}} as the whole answer.")
+    if records:
+        return rule + "Give just the value or values asked for, with the date. No commentary unless something is missing or odd."
+    if plan.task in {"health", "combined"}:
+        return rule + (
+            "Explain it the way you would to a friend: what it means for them, one concrete detail from the supplied passage, "
+            "and what to do with it if that helps. If they mentioned how they feel, respond to that first.")
+    return rule + "If the question needs their records or a source, get it before answering."
+
+
 def build_response_plan(question, plan, selection=None, *, source="application", intent=None, answer_format=None):
     selection = selection or {}
     records = plan.task in {"records", "combined"}
@@ -102,7 +138,9 @@ def build_response_plan(question, plan, selection=None, *, source="application",
                         (["product_rule_explanation"] if plan.include_rule_explanation else []) +
                         (["supporting_sources"] if knowledge else []),
     }
-    if intent == "comparison" and records:
+    if not plan.application_dialogue and not closed_stage:
+        result["answer_goal"] = answer_goal(plan, intent, records)
+    if "comparison" in metrics and records and (plan.compare_previous is not False):
         result["requirements"].append("direction_and_amount")
         result["comparison_goal"] = (
             "Answer the question directly in the first sentence: say whether the selected period's mean sleep was "

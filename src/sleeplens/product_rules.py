@@ -55,35 +55,43 @@ def explain_product_rules(question, language):
     zh = language == "Chinese"
     parts = []
     if mean:
-        text = ("均值＝有效记录分钟数之和÷有效夜数，缺失夜晚不补零，也不固定除以7。" if zh
-                else "Mean = sum of valid recorded minutes / valid nights; missing nights are not zeros and the denominator is not always seven. ")
+        text = ("平均时长是把有记录的晚上加起来，再除以有记录的晚数。缺的那几晚不算零，所以不一定除以7。" if zh
+                else "The average adds up the nights that have a record and divides by how many there are. Missing nights don't count as zero, so it isn't always divided by seven. ")
         if current == 0:
-            text += "有效夜数为0时，均值为空值，不是0。" if zh else "With zero valid nights, the mean is null, not zero. "
+            text += "一晚记录都没有时，就没有平均值，而不是0。" if zh else "With no recorded nights at all, there's simply no average, rather than zero. "
         elif current is not None:
-            text += (f"你假设本期有{current}晚有效记录，分母就是{current}，结果只描述这些有效夜晚。" if zh
-                     else f"In your hypothetical current period with {current} valid nights, divide by {current}; the result describes those nights only. ")
+            text += (f"按你说的这一期有{current}晚记录，就除以{current}，结果也只代表这{current}晚。" if zh
+                     else f"In your example with {current} recorded nights, you'd divide by {current}, and the result only speaks for those nights. ")
         parts.append(text + " [B2:Coverage]")
     if comparison:
-        text = (f"只有两期各至少{MIN_COMPARISON_NIGHTS}晚有效记录，才展示“本期均值－前期均值”的差值；否则不报告数值差、百分比变化或变长/变短的方向。" if zh
-                else f"A difference (current mean minus previous mean) is available only when BOTH periods have at least {MIN_COMPARISON_NIGHTS} valid nights; otherwise report no numeric, percentage or directional change. ")
+        text = (f"两周都至少有{MIN_COMPARISON_NIGHTS}晚记录，我才会拿来比；不够的话，就不说差多少，也不说是变长还是变短。" if zh
+                else f"I only compare two weeks when both have at least {MIN_COMPARISON_NIGHTS} recorded nights. With fewer, I won't say how much they differ or which was longer. ")
         if allowed is False:
-            text += "你描述的情境不满足双方门槛，因此不能比较变化。" if zh else "Your hypothetical scenario does not meet both requirements, so no change can be reported. "
+            text += "你说的这种情况还不够，所以没法比。" if zh else "Your example falls short of that, so the weeks can't be compared. "
         elif allowed is True:
-            text += "你假设的双方有效夜数满足展示门槛。" if zh else "Your hypothetical counts meet the display gate. "
-        text += "这是产品展示规则，不是医学标准或显著性检验。" if zh else "This is a product display rule, not a medical standard or significance test."
+            text += "你说的这种情况两边都够了，可以比。" if zh else "Your example has enough on both sides, so they can be compared. "
+        text += "这是 SleepLens 自己定的规则，不是医学标准。" if zh else "That's SleepLens's own rule, not a medical standard."
         parts.append(text + " [B2:Comparison]")
     return RuleExplanation("\n\n".join(parts), current, previous, allowed)
 
 
+def asks_blank_or_zero(question):
+    """Does a night without a usable record count as zero?"""
+    return bool(re.search(r"\b(?:blank|missing|unavailable|unrecorded|empty|skipped)\b|\b(?:no|without a?) (?:record|data)\b|空白|缺失|缺(?:了|的|一)|没(?:有)?(?:记录|数据)|不可用|没戴", question, re.I)
+                and re.search(r"\bzero\b|(?<![\d.:])0(?![\d.:%])|零", question, re.I)
+                and re.search(r"\b(?:count|average|coverage|treat|mean|same|include|record|consider)|算|当|等于|平均|覆盖|一样|计", question, re.I))
+
+
 def explain_blank_and_valid_zero(question, language):
-    if not (re.search(r"blank|missing|空白|缺失", question, re.I)
-            and re.search(r"zero|零", question, re.I)
-            and re.search(r"average|coverage|平均|覆盖", question, re.I)):
+    if not asks_blank_or_zero(question):
         return None
+    if not re.search(r"average|coverage|平均|均值|覆盖", question, re.I):
+        return ("不会。没有可用记录，只说明那晚没有数据，不代表你睡了0分钟。算平均时我会直接跳过它，所以缺得多的话，平均值就只代表有记录的那几晚。[B1:Validity][B2:Coverage]" if language == "Chinese" else
+                "No. It just means there's no data for that night, not that you slept 0 minutes. I skip it when working out averages, so if a lot of nights are missing, the average only speaks for the ones that were recorded. [B1:Validity][B2:Coverage]")
     if language == "Chinese":
-        return ("不一样。空白或缺失夜晚不进入有效分钟总和，也不计入均值的有效夜数分母；它会降低七夜记录覆盖率。[B1:Validity][B2:Coverage]\n\n"
-                "标记为有效的零值以0分钟参与统计，同时计入均值分母和有效夜数，因此会计入覆盖率；均值可能比把它当缺失时更低。均值始终除以有效夜数，覆盖率为有效夜数÷7。[B1:Validity][B2:Coverage]\n\n"
-                "有效零值仍需要核实，不能证明那晚实际完全没有睡眠。[B1:Validity]")
-    return ("No. A blank or missing night is excluded from both the recorded-minute sum and the valid-night denominator, and reduces seven-night coverage. [B1:Validity][B2:Coverage]\n\n"
-            "A zero marked valid contributes 0 minutes but DOES count as a valid night in the average's denominator and in coverage. It can therefore lower the average compared with treating that night as missing. Mean = sum of valid minutes / valid nights; coverage = valid nights / 7. [B1:Validity][B2:Coverage]\n\n"
-            "A valid zero is retained for verification; it does not prove that no sleep actually occurred. [B1:Validity]")
+        return ("不一样。空白的晚上完全不参与计算：既不加进总时长，也不算进晚数，只会让这一周的覆盖率变低。[B1:Validity][B2:Coverage]\n\n"
+                "标记为有效的0则会算进去：时长加0，但晚数多一晚，所以平均值会被拉低，覆盖率也会把它算上。[B1:Validity][B2:Coverage]\n\n"
+                "不过看到0最好核实一下，它不能证明那晚真的一点没睡。[B1:Validity]")
+    return ("No, they work differently. A blank night is left out completely: it isn't added to the total or counted as a night, and it only lowers that week's coverage. [B1:Validity][B2:Coverage]\n\n"
+            "A zero that's marked valid does count. It adds 0 minutes but one more night, so it pulls the average down and is included in coverage. [B1:Validity][B2:Coverage]\n\n"
+            "A zero is still worth double-checking, since it doesn't prove you didn't sleep at all that night. [B1:Validity]")

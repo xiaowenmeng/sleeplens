@@ -50,6 +50,22 @@ def _negative_prefix(text, position):
     return True
 
 
+def _plain_uncertainty(clause):
+    """Everyday ways of saying "I don't know".
+
+    The phrase must end the clause or introduce an open question. "说不准是失眠"
+    means "it may well be insomnia": a hedged claim, not an admission.
+    """
+    open_question = r"(?:是)?(?:什么|哪|为什么|怎么|多少|因为什么|(?:具体|真正)?(?:的)?原因|算不算|是不是|是否|能不能|会不会)"
+    return bool(re.search(
+        r"(?:说不准|说不好|不好说|不好判断|看不出来?|判断不了)(?:了|呢)?(?:$|" + open_question + r")|"
+        r"(?:还)?不够(?:我)?(?:下结论|判断|说明)(?:$|" + open_question + r")|"
+        r"没(?:有)?(?:足够)?(?:的)?(?:依据|把握|办法)(?:下结论|判断|确定)|"
+        r"\b(?:can't|cannot|couldn't)\s+(?:really\s+)?(?:say|tell|be sure)(?:\s+for sure|\s+yet)?(?:$|\s+(?:what|why|which|whether|if|how|from)\b)|"
+        r"\bdon't (?:know enough|have enough (?:evidence|information|data|to go on))\b|\bhard to (?:say|tell)(?:$|\s+(?:what|why|whether|from)\b)",
+        clause, re.I))
+
+
 def _evidence_limitation(clause):
     """Recognize statements about evidence/permissions, not positive advice."""
     clause = re.sub(r"\[[BH]\d+:[A-Za-z0-9_-]+\]", "", clause).strip(" \t。.!：:*")
@@ -58,6 +74,8 @@ def _evidence_limitation(clause):
     action = re.search(r"建议|试试|应该|尽量|服用|recommend|should|take", clause, re.I)
     if action and not _negative_prefix(clause, action.start()):
         return False
+    if _plain_uncertainty(clause):
+        return True
     return bool(re.search(
         r"(?:不能|无法|不足以)(?:[^，。；\n]{0,16})(?:判断|诊断|确诊|证明|认定|确认|推断|评估|保证)|"
         r"(?:不代表|不等于|不构成|并非|不是)[^，。；\n]{0,24}(?:评分|质量|健康|诊断|达标|标准)|"
@@ -88,6 +106,7 @@ def is_evidence_gap_answer(text):
         return bool(re.fullmatch(r"对[^。；\n]{0,60}(?:来说|而言)|"
                                  r"(?:是否|能否|如何)[^。；\n]{0,60}|"
                                  r"需要结合[^。；\n]{0,60}判断|"
+                                 r"(?:光|只|单)看(?:这些?|这晚的?|那晚的?)?(?:睡眠)?(?:记录|数据|数字)|"
                                  r"不需要你自己在[^。；\n]{0,30}建议之间二选一", clause)
                     or (clause.startswith("如果") and len(clause) <= 80
                         and not re.search(r"就|应|建议|服用|采取|必须|需要", clause)))

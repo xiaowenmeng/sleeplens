@@ -8,11 +8,33 @@ from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.application_dialogue import application_dialogue_kind, product_field_kind, split_introduction
 from sleeplens.date_resolution import explicit_period
 from sleeplens.experience_context import feedback_fields
+from sleeplens.product_rules import asks_blank_or_zero
 from sleeplens.reply_policy import named_stage_metrics
 
 
 def matches(term, text):
     return term_matches(term, text.lower())
+
+
+def about_own_sleep(text):
+    """A personal question about how the user sleeps, in everyday wording.
+
+    "Did I sleep well?" names no metric, date or record, but it can only be
+    answered from the user's records.
+    """
+    text = re.sub(r"\bp0[123](?:'s|’s)?\b|\btheir\b|\bthey\b", " my ", text) if re.search(r"p0[123]", text) else text
+    zh_question = re.search(r"吗|呢|么|怎么|怎样|如何|为什么|多|几|哪|什么|要紧|[?？]", text)
+    en_question = re.search(r"[?]|^\s*(?:how|why|what|when|which|did|do|does|am|is|was|were|are|have|has|should|tell me|show)\b", text)
+    return bool(
+        (zh_question and re.search(r"我.{0,10}(?:睡|醒|休息)|(?:昨晚|那晚|这晚|这周|本周|最近).{0,8}(?:睡|醒|休息)|(?:夜里|半夜|晚上)?醒(?:了)?[一二两三四五六\d].{0,3}次|我的(?:睡眠|数据|记录)|哪[天晚].{0,4}睡", text))
+        or (en_question and (
+            re.search(r"\b(?:i|i'm|i've|my)\b.{0,45}\b(?:sleep|sleeping|slept|wake|waking|woke|awake|rest(?:ed)?|nights?|bedtime)\b", text)
+            or re.search(r"\b(?:sleep|night|waking up|wak(?:e|ing) (?:up )?(?:once|twice|\w+ times))\b.{0,45}\b(?:i|my|me|last night|this week|lately)\b", text)
+            or re.search(r"\bwas (?:last|that|this) night\b|\bmy\b.{0,40}\bsleep quality\b|\bmy (?:data|numbers|stats|results)\b|\b(?:worst|best|shortest|longest) (?:night|sleep)\b|\bwaking up (?:once|twice|\w+ times)\b", text))))
+
+
+def asks_why(text):
+    return bool(re.search(r"为什么|为啥|怎么会|怎么回事|什么原因|原因是什么|\bwhy\b|\bhow come\b|\bwhat(?:'s| is| was)? (?:caus|the reason|behind)", text))
 
 
 @dataclass(frozen=True)
@@ -37,6 +59,7 @@ class QueryPlan:
     causality_question: bool = False
     personal_assessment: bool = False
     wants_improvement: bool = False
+    exact_values: bool = False
     wants_analysis: bool = False
     sleep_overview: bool = False
     unavailable_measurement: str | None = None
@@ -155,7 +178,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         record = False
     personal_assessment = not knowledge_only and bool(re.search(
         r"(?:我的|我现在的|我目前的|我这周的).{0,12}睡眠.{0,18}(?:正常|健康|够|达标|好不好)|"
-        r"我.{0,6}睡.{0,12}(?:正常吗|够吗|够不够)|(?:is|does).{0,10}my sleep.{0,15}(?:normal|healthy|enough)|"
+        r"我.{0,6}睡.{0,12}(?:正常吗|够吗|够不够)|我.{0,4}睡(?:够|足)了?(?:吗|没)|(?:is|does).{0,10}my sleep.{0,15}(?:normal|healthy|enough)|"
         r"(?:am i getting|do i get|do i sleep) enough", text))
     if not knowledge_only and re.search(r"(?:记录|数据|这一天|这晚|那晚|所选|my|this night)", text, re.I) and re.search(r"是否符合|是否正常|睡眠标准|成人.*标准|正常成人|adult.*(?:reference|normal|standard)", text, re.I):
         personal_assessment = True
@@ -186,7 +209,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     if personal_assessment:
         record = True
         topics.update({"duration", "quality"})
-    blank_zero = bool(re.search(r"blank|missing|空白|缺失", text) and re.search(r"zero|零", text) and re.search(r"average|coverage|平均|覆盖", text) and not profile)
+    blank_zero = bool(asks_blank_or_zero(text) and not profile)
     product_definition = bool(re.search(r"sleeplens|本产品|这个(?:产品|应用)|本系统", text, re.I) and re.search(r"定义|什么意思|什么是|是什么|含义|what.*mean|definition", text, re.I))
     definition = product_definition or blank_zero or bool(re.search(r"sleep_min|指标|医学标准|门槛|四夜|计算规则|展示规则|显示规则|分母|four.night|what does.*mean|metric|字段|calculation rule|comparison rule|denominator", text))
     if analysis_request and not re.search(r"计算规则|怎么算|计算公式|字段.{0,5}(?:含义|定义)|是什么意思|what.*mean", text, re.I):
@@ -198,23 +221,29 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         definition = False  # A field explanation must not consume a requested lookup.
         record = True
     source = bool(re.search(r"根据什么|来源|出处|source|reference", text))
-    advice = bool(re.search(r"建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|sleep better|improve|plan", text))
+    advice = bool(re.search(r"先改|该改|该注意|\bfocus on\b|\bwhat (?:should|can|could) i (?:do|change|try|work on|fix)\b|建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|sleep better|improve|plan", text))
     concept = bool(re.search(r"是什么(?!时候)|什么是|什么意思|什么区别|区别是什么|有何区别|what (?:is|are)|what does.*mean|difference between", text))
     detail_metrics = requested_detail_metrics(text) if not definition else ()
     for metric in set(detail_metrics) & {"deep", "light", "rem", "stages"}:
         topics.add({"deep": "deep_sleep", "light": "light_sleep", "rem": "rem_sleep", "stages": "sleep_stages"}[metric])
     if (advice and not knowledge_only and not definition
-            and (explicit or profile or re.search(r"这一天|这晚|那晚|当天|当晚|所选|当前(?:睡眠|记录|档案)|这(?:份|条)(?:睡眠)?(?:记录|数据)|结合.{0,8}记录|this (?:night|day|record)|my records", text))):
+            and (explicit or profile or re.search(r"我.{0,4}(?:先改|该改|该注意)|\bwhat (?:should|can|could) i (?:focus on|change|fix|work on)\b|这一天|这晚|那晚|当天|当晚|所选|当前(?:睡眠|记录|档案)|这(?:份|条)(?:睡眠)?(?:记录|数据)|结合.{0,8}记录|this (?:night|day|record)|my records", text))):
         record = True
         topics.add("general_advice")
     detail_personal = bool(profile or explicit or (followup and previous.get("resolved_period")) or re.search(r"我|所选|这周|本周|上周|最近|近[一1]周|\bmy\b|\bselected\b|\bthis week\b|\blast week\b", text))
     interpretation = analysis_request or bool(re.search(r"正常|健康|够不够|够吗|才够|太少|偏少|太多|多吗|少吗|算多|算少|频繁|不足|越多越好|好吗|好不好|准确|靠谱吗|是否可靠|影响|(?:算|是|是否).{0,4}失眠|\bnormal\b|\bhealthy\b|\benough\b|too (?:little|much)|a lot|frequent|accurate|reliable|insomnia", text))
+    personal_question = not knowledge_only and not definition and about_own_sleep(text)
+    own_sleep_why = personal_question and asks_why(text)
+    if own_sleep_why or (personal_question and not baseline_spans and re.search(
+            r"要紧|严重|有问题吗|担心|越来越|最[差好]|"
+            r"\b(?:good|well|bad|badly|poor|poorly|okay|ok|fine|worr(?:y|ied)|concern(?:ed|ing)?|serious|a problem|better|worse|worst|best)\b", text)):
+        interpretation = True
     if not detail_metrics and not personal_assessment and interpretation and followup and previous.get("resolved_period"):
         detail_metrics = tuple(metric for metric in previous.get("metrics", ()) if metric in {
             "sleep_onset", "wake_time", "awakenings", "awake", "deep", "light", "rem", "stages"})
         topics.update(previous.get("topics", ()))
     detail_lookup = bool(re.search(r"多少|多久|几点|几次|时长|分钟|占比|比例|分布|percentage|percent|proportion|distribution|\bmean\b|\baverage\b|how long|how much|\bshow\b", text))
-    total_duration = bool(re.search(r"睡眠时长|(?<![深浅])睡了多久|(?<![深浅])睡多久|(?<!deep )(?<!light )(?<!rem )sleep duration|how much sleep", text))
+    total_duration = bool(re.search(r"睡眠时长|(?<![深浅])睡了多久|(?<![深浅])睡多久|(?<!deep )(?<!light )(?<!rem )sleep duration|how much sleep|(?<!sleep )(?<!awake )(?<!average )\bduration\b", text))
     if detail_metrics and not total_duration:
         topics.discard("duration")
     if concept and re.search(r"入睡.*上床|上床.*入睡|sleep onset.*bedtime|bedtime.*sleep onset", text):
@@ -243,6 +272,18 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         task = previous.get("task", "conversation")
     else:
         task = "conversation"
+    if personal_question and task in {"conversation", "records"} and (task == "conversation" or (interpretation and not detail_metrics)):
+        # Never answer a question about the user's own sleep without records.
+        just_a_value = re.search(r"多久|多长|几点|几小时|几次|\bhow (?:long|much|many)\b|\bwhat time\b", text) and not interpretation
+        task = "records" if just_a_value else "combined"
+        topics.update({"duration", "quality"})
+        if re.search(r"醒|\b(?:wak|woke|awake)", text):
+            topics.add("night_waking")
+        if advice:
+            topics.add("general_advice")
+    elif task == "conversation" and re.search(r"睡|失眠|熬夜|\b(?:sleep|sleeping|insomnia|awake|nap)", text) and re.search(
+            r"吗|什么|怎么|多少|多久|为什么|[?？]|^\s*(?:how|what|why|when|is|are|does|do|can|should)\b", text):
+        task = "health"  # A general sleep question still needs a source.
     if clinical_definition and not detail_personal and task != "capability":
         task = "health"
         detail_metrics = ()
@@ -256,17 +297,17 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             personal_assessment = False  # Stage/count questions need their own evidence, not the duration-only template.
     metrics = []
     for name, pattern in (
-        ("mean", r"平均|均值|average|mean|睡.*多久"),
+        ("mean", r"平均|均值|average|mean|睡.*多久|睡了?几(?:个)?小时|\bhow (?:long|much|many hours)\b(?!.*\b(?:fall|fell|get|awake)\b).{0,12}\b(?:i|p0[123])\b.{0,6}\b(?:sleep|slept)\b"),
         ("coverage", r"覆盖|缺.*[天晚夜]|几[天晚夜].*(?:记录|缺)|coverage|missing|valid nights"),
-        ("comparison", r"比较|前[一期周]|上周.*(?:比|好)|差值|变化|compare|previous|difference|change"),
-        ("extrema", r"哪.*[天晚夜].*(?:短|长|少|多)|最[长短少多]|shortest|longest"),
+        ("comparison", r"越来越|\b(?:getting|got|gotten) (?:better|worse)\b|\bimprov(?:ing|ed)\b|比较|前[一期周]|上周.*(?:比|好)|差值|变化|compare|previous|difference|change"),
+        ("extrema", r"哪.*[天晚夜].*(?:短|长|少|多|差|好)|最[长短少多差好]|shortest|longest|\b(?:worst|best) (?:night|sleep)\b"),
         ("daily", r"逐[天夜]|每天.*(?:记录|醒|睡)|哪几[天晚夜]|各[天晚夜]|daily|night.by.night|which nights"),
     ):
         if re.search(pattern, text):
             metrics.append(name)
     if clinical_definition and task == "health":
         metrics = []
-    if not metrics and followup and not detail_metrics:
+    if not metrics and followup and not detail_metrics and not comparison_request:
         metrics = list(previous.get("metrics", ()))
     if detail_metrics:
         if total_duration and "mean" not in metrics:
@@ -302,6 +343,13 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     elif followup and not period and previous.get("resolved_period"):
         period = tuple(previous["resolved_period"])
     unsupported = task in {"records", "combined"} and bool(re.search(r"一个月|整月|月报|monthly|last month", text))
+    if date_source == "tonight_waking_date" and not detail_metrics and (advice or re.search(
+            r"\b(?:should|can|could|will|going to|want to|help)\b|帮我|怎么|如何|想|能不能|可以", text)):
+        # "How can I sleep better tonight?" plans ahead; it is not a lookup of a
+        # night that hasn't happened.
+        explicit = date_source = None
+        if task in {"records", "combined"} and not profile:
+            task = "health"
     if explicit or date_error:
         period = explicit
         if not knowledge_only and task not in {"definition", "capability"}:
@@ -323,6 +371,15 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     if re.search(r"不(?:用|要|需要)?(?:再)?比较|只看本期|without comparison|do not compare", text, re.I):
         comparison = False
         metrics = [metric for metric in metrics if metric != "comparison"]
+    # After a question about one night, "more or less than last week?" is about
+    # the week ending that night; a single night has no weekly comparison.
+    night = period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
+    about_a_week = baseline_spans or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
+    if about_a_week and task in {"records", "combined"} and not explicit and not knowledge_only and night[0] and night[0] == night[1]:
+        try:
+            period = ((date.fromisoformat(night[0]) - timedelta(days=6)).isoformat(), night[0])
+        except (TypeError, ValueError):
+            pass
     if period and period[0] == period[1]:
         comparison = False
     # While viewing the 14-day window, "compare with the previous week" means
@@ -362,6 +419,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
                      no_coffee=no_coffee, caffeine_question=caffeine_question,
                      profile_id=profile.group().upper() if profile else (previous.get("profile_id") if followup and not knowledge_only else None), period=period,
                      compare_previous=comparison,
+                     exact_values=bool(re.search(r"精确|准确(?:的)?(?:数|差|分钟|时长)|确切|具体(?:差|多少|数)|\bexact(?:ly)?\b|\bprecise(?:ly)?\b", text)),
                      brief=bool(re.search(r"一句话|简短|简单说|one sentence|brief|short answer", text)) and not recap,
                      followup=followup, unsupported_window=unsupported, focus_citations=focus,
                      special_population=population_scope(text) == "special",
@@ -372,7 +430,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
                      wants_analysis=analysis_request,
                      sleep_overview=overview,
                      unavailable_measurement=unavailable,
-                     causality_question=bool(re.search(r"(?:记录|数据).*(?:能不能|能否|是否).*(?:判断|证明)|是不是.*造成|caused|causal", text)))
+                     causality_question=bool(own_sleep_why) or bool(re.search(r"(?:记录|数据).*(?:能不能|能否|是否).*(?:判断|证明)|是不是.*造成|caused|causal", text)))
 
 
 def population_scope(question):
@@ -382,6 +440,11 @@ def population_scope(question):
     if not re.search(special, text):
         return "adult"
     if re.search(r"我(?:正在|已经|目前|现在)?(?:怀孕|处于孕期)|我是(?:青少年|儿童)|\bi (?:am|'m) (?:pregnant|a teen)", text):
+        return "special"
+    # "Do these adult targets apply to a child?" is about the child, even though
+    # adults are named first.
+    if (re.search(r"\b(?:apply|applies|suitable|valid|okay|ok|safe|work|works|same)\b.{0,30}\b(?:to|for|with)\b.{0,40}(?:" + special + ")", text)
+            or re.search(r"(?:适用|适合|套用|用在|用到|用于).{0,12}(?:" + special + ")|(?:" + special + ").{0,10}(?:适用|适合|能用|可以用)", text)):
         return "special"
     sleep = r"睡|失眠|夜醒|sleep|insomnia|awaken|nap"
     adult = r"我自己|我本人|本人|成年人|成人|我的睡眠|我(?!(?:家|的)?(?:孩子|宝宝))|my own|my sleep|\bi\b|\badults?\b"
@@ -441,7 +504,7 @@ def requested_detail_metrics(text):
     patterns = {
         "sleep_onset": r"入睡(?:时间|时刻)|几点.{0,4}(?:入睡|睡着|睡觉)|sleep.onset|(?:what time|when).*(?:fall|fell).*asleep",
         "wake_time": r"(?:醒来|醒觉)(?:时间|时刻)|几点.{0,4}醒来|wake.up time|wake time|(?:what time|when).*(?:wake|woke).*up",
-        "awakenings": r"夜间醒来|夜醒|醒了几次|醒来次数|night.*awakenings|awakening count|how many times.*(?:wake|woke)",
+        "awakenings": r"夜间醒来|夜醒|醒了几次|醒来次数|night.*awakenings|awakening count|\bawakenings\b|\bwake-?ups\b|how many times.*(?:wake|woke)",
         "awake": r"夜间清醒|清醒时长|awake (?:minutes|time|duration)",
     }
     return tuple(name for name, pattern in patterns.items() if re.search(pattern, text, re.I)) + named_stage_metrics(text)
@@ -456,12 +519,10 @@ def explain_unavailable_measurement(measurement, language):
     zh = language == "Chinese"
     label = labels[measurement][0 if zh else 1]
     if zh:
-        return (f"你问的是“{label}”。目前已有入睡和最终醒来的时刻，但没有上床、离床时间，所以还不能计算这一项。"
-                "入睡时刻不等于上床时刻，醒来也不等于已经起床。[B1:Fields]\n\n"
-                "可以查询平均几点入睡、几点醒来、夜醒次数，以及深睡、浅睡和REM时长。")
-    return (f"You're asking for your {label}. Sleep onset and final wake-up are recorded, but bedtime and get-up time are not, "
-            "so this result cannot be calculated. Falling asleep is distinct from going to bed, and waking is distinct from getting out of bed. [B1:Fields]\n\n"
-            "I can report mean sleep-onset and wake-up times, awakening counts, and deep/light/REM durations.")
+        return (f"“{label}”这一项我算不出来：记录里有睡着和醒来的时刻，但没有上床和离床的时间，而躺下不等于睡着，醒了也不等于起床。[B1:Fields]\n\n"
+                "平均几点睡着、几点醒来、夜里醒几次，还有深睡、浅睡和 REM 的时长，这些我都能查。")
+    return (f"I can't work out your {label}. The records show when you fell asleep and woke up, but not when you went to bed or got up, and those aren't the same thing. [B1:Fields]\n\n"
+            "What I can tell you is when you usually fall asleep and wake up, how often you wake in the night, and how much deep, light and REM sleep you get.")
 
 
 def search_query(question, plan):

@@ -1,7 +1,7 @@
 """Render validated record facts for chat and CLI; tool values stay unrounded."""
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 
 
 WARNING_TEXT = {
@@ -15,8 +15,9 @@ ERROR_TEXT = {
     "unknown_profile": "请选择P01、P02或P03。",
     "invalid_compare_previous": "比较选项必须是布尔值。",
     "invalid_date": "请输入真实日期，格式为YYYY-MM-DD。",
-    "invalid_period": "请选择一个醒来日期，或正好包含7天的起止日期。",
+    "invalid_period": "请选择一个醒来日期，或正好包含7天、14天的起止日期。",
     "single_day_comparison_not_supported": "单日查询请关闭与前7夜比较。",
+    "two_week_comparison_not_supported": "14天查询请关闭比较；想比较这两周，请查后7天并与前7夜比较。",
     "date_out_of_range": "无法计算超出日历范围的前一周期。",
     "period_not_finished": "只能分析截至今天醒来日期（昨晚的睡眠）的记录。",
     "dataset_unavailable": "无法读取本地数据，未生成统计结果。",
@@ -56,64 +57,122 @@ def format_analysis(result: dict) -> str:
     return "\n".join(lines)
 
 
-def comparison_answer(output, language):
-    """One sentence answering "more or less than the previous week?", or None.
+MONTHS = "January February March April May June July August September October November December".split()
 
-    Uses only the validated difference; the amount is per night, to one decimal.
+
+def friendly_date(value, language):
+    """Full date in everyday form; the year stays so no date is ambiguous."""
+    day = date.fromisoformat(value)
+    return f"{day.year}年{day.month}月{day.day}日" if language == "Chinese" else f"{MONTHS[day.month - 1]} {day.day}, {day.year}"
+
+
+def friendly_range(start, end, language):
+    a, b = date.fromisoformat(start), date.fromisoformat(end)
+    if a == b:
+        return friendly_date(start, language)
+    if language == "Chinese":
+        tail = (f"{b.year}年" if a.year != b.year else "") + (f"{b.month}月" if (a.year, a.month) != (b.year, b.month) else "")
+        return f"{friendly_date(start, language)}至{tail}{b.day}日"
+    if a.year != b.year:
+        return f"{friendly_date(start, language)} – {friendly_date(end, language)}"
+    if a.month != b.month:
+        return f"{MONTHS[a.month - 1]} {a.day} – {MONTHS[b.month - 1]} {b.day}, {b.year}"
+    return f"{MONTHS[a.month - 1]} {a.day}–{b.day}, {a.year}"
+
+
+def night_label(day, language, as_of=None):
+    """Name one night by its waking date; the newest one is simply last night."""
+    zh = language == "Chinese"
+    if day == as_of:
+        return f"昨晚（{friendly_date(day, language)}醒来）" if zh else f"Last night (waking on {friendly_date(day, language)})"
+    return f"{friendly_date(day, language)}这晚" if zh else f"On the night ending {friendly_date(day, language)}"
+
+
+def sleep_length(minutes, language):
+    """Whole hours and minutes, the way a person would say a length of sleep."""
+    hours, rest = divmod(int(minutes + .5), 60)
+    if language == "Chinese":
+        return (f"{hours}小时" if hours else "") + (f"{rest}分钟" if rest or not hours else "")
+    parts = [f"{hours} hour{'' if hours == 1 else 's'}"] if hours else []
+    if rest or not hours:
+        parts.append(f"{rest} minute{'' if rest == 1 else 's'}")
+    return " ".join(parts)
+
+
+def _join(items, language):
+    if language == "Chinese":
+        return "，".join(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + (" and " if len(items) == 2 else ", and ") + items[-1]
+
+
+def comparison_answer(output, language, *, exact=False):
+    """Answer "more or less than the previous week?" in one sentence, or None.
+
+    Rounded for conversation; the exact difference stays in the tool result.
     """
     delta = output.get("difference_min")
     if not output.get("previous"):
         return None
-    chinese = language == "Chinese"
+    zh = language == "Chinese"
     if delta is None:
-        return ("还不能判断比前一周睡得多还是少：每周至少需要4晚有效记录才能比较。" if chinese else
-                "I can't tell whether you slept more or less than the previous week: each week needs at least 4 recorded nights to compare.")
+        return ("还说不准比前一周睡得多还是少：每周至少要有4晚记录，才好放在一起比。" if zh else
+                "I can't tell yet whether you slept more or less than the previous week: I'd need at least 4 recorded nights in each week to compare them.")
     if round(delta, 1) == 0:
-        return "两周平均每晚的睡眠时长相同。" if chinese else "You slept the same amount per night as the previous week, on average."
-    word_zh, word_en = ("多", "more") if delta > 0 else ("少", "less")
-    if chinese:
-        return f"比前一周睡得{word_zh}：平均每晚{word_zh}{abs(delta):.1f}分钟。"
-    return f"You slept {word_en} than the previous week: {abs(delta):.1f} minutes {word_en} per night on average."
+        return "跟前一周一样长，两周平均下来没有差别。" if zh else "The same as the previous week, on average."
+    word = ("多" if delta > 0 else "少") if zh else ("more" if delta > 0 else "less")
+    if exact:
+        return (f"比前一周{word}{abs(delta):.1f}分钟，这是平均每晚的差值。" if zh else
+                f"Exactly {abs(delta):.1f} minutes {word} per night than the previous week, on average.")
+    if abs(delta) < 1:
+        return (f"比前一周{word}睡了一点点，平均每晚不到1分钟，几乎一样。" if zh else
+                f"You slept very slightly {word} than the previous week, by under a minute a night. Practically the same.")
+    size = int(abs(delta) + .5)
+    return (f"比前一周睡得{word}，平均每晚{word}了约{size}分钟。" if zh else
+            f"You slept {word} than the previous week, by about {size} minute{'' if size == 1 else 's'} a night.")
 
 
-def record_summary(output, language, *, lead_with_change=False):
+def _average_sentence(output, language, *, coverage=True, exact=False):
+    """The selected period's average, plus the previous week's when compared."""
+    zh = language == "Chinese"
+    period, current, previous = output.get("period") or {}, output["current"], output.get("previous")
+    span = friendly_range(period["start_date"], period["end_date"], language)
+
+    def length(stats):
+        if exact:
+            return f"{stats['mean_sleep_min']:.1f}" + ("分钟" if zh else " minutes")
+        return ("约" if zh else "about ") + sleep_length(stats["mean_sleep_min"], language)
+
+    def gaps(stats):
+        if not coverage or stats["valid_nights"] == stats["expected_nights"]:
+            return ""
+        return (f"（{stats['expected_nights']}晚里有{stats['valid_nights']}晚的记录）" if zh else
+                f" ({stats['valid_nights']} of {stats['expected_nights']} nights recorded)")
+    if zh:
+        label = f"{span}这{'两周' if current['expected_nights'] == 14 else '一周'}"
+        text = (f"{label}，你平均每晚睡了{length(current)}{gaps(current)}" if current["mean_sleep_min"] is not None
+                else f"{label}没有可用的睡眠记录，算不出平均时长")
+        if previous:
+            text += (f"；前一周是{length(previous)}{gaps(previous)}" if previous["mean_sleep_min"] is not None
+                     else "；前一周没有可用的记录")
+        return text + "。"
+    text = (f"Over {span}, you averaged {length(current)} of sleep a night{gaps(current)}" if current["mean_sleep_min"] is not None
+            else f"There are no usable sleep records for {span}, so I can't work out an average")
+    if previous:
+        text += (f"; the previous week it was {length(previous)}{gaps(previous)}" if previous["mean_sleep_min"] is not None
+                 else "; the previous week has no usable records either" if current["mean_sleep_min"] is None else "; the previous week has no usable records")
+    return text + "."
+
+
+def record_summary(output, language, *, lead_with_change=False, exact=False):
     """Render personal statistics solely from the validated Python result.
 
     With lead_with_change, a comparison opens with the direct "more/less" answer.
     """
-    chinese = language == "Chinese"
-    lead = comparison_answer(output, language) if lead_with_change else None
-    def period(label, stats):
-        count, expected = stats["valid_nights"], stats["expected_nights"]
-        mean = stats["mean_sleep_min"]
-        hours, minutes = divmod(round(mean, 1), 60) if mean is not None else (0, 0)
-        if chinese:
-            return (f"{label}有{count}/{expected}晚有效记录" +
-                    (f"，平均每晚睡了{int(hours)}小时{minutes:g}分钟（{mean:.1f}分钟）" if mean is not None else "，暂无可用均值"))
-        return (f"{label}: {count}/{expected} recorded nights" +
-                (f", averaging {mean:.1f} minutes" if mean is not None else ", no available average"))
-    dates = output.get("period") or {}
-    date_range = f"{dates.get('start_date', '')}—{dates.get('end_date', '')}"
-    if output["current"]["expected_nights"] == 14:
-        label = f"你查看的这两周（{date_range}）" if chinese else f"The 14 nights you selected ({date_range})"
-    else:
-        label = f"你查看的这一周（{date_range}）" if chinese else f"The seven nights you selected ({date_range})"
-    text = period(label, output["current"])
-    if output.get("previous"):
-        text += ("；" if chinese else "; ") + period("此前一周" if chinese else "The preceding seven nights", output["previous"])
-        difference = output.get("difference_min")
-        if lead:
-            pass  # The opening sentence already answers the comparison.
-        elif difference is None:
-            text += "。有效记录不足，暂不比较这两周的变化" if chinese else ". Too few recorded nights to compare the weeks"
-        elif chinese:
-            text += f"。平均每晚比此前一周{'多' if difference > 0 else '少'}{abs(difference):.1f}分钟" if round(difference, 1) else "。两周平均时长相同"
-        elif round(difference, 1):
-            text += f". That is {abs(difference):.1f} minutes {'more' if difference > 0 else 'less'} per night than the preceding seven nights"
-        else:
-            text += ". Both weeks have the same mean"
-    text += "。" if chinese else "."
-    return f"{lead}{'' if chinese else ' '}{text}" if lead else text
+    averages, change = _average_sentence(output, language, exact=exact), comparison_answer(output, language, exact=exact)
+    if not change:
+        return averages
+    ordered = (change, averages) if lead_with_change else (averages, change)
+    return ("" if language == "Chinese" else " ").join(ordered)
 
 
 def render_detail_facts(output, requested, language, *, daily=False, include_means=False):
@@ -123,33 +182,35 @@ def render_detail_facts(output, requested, language, *, daily=False, include_mea
     count = stats.get("detail_nights", 0)
     dates = output.get("period") or {}
     if not count:
-        text = (f"{dates.get('start_date')}—{dates.get('end_date')}没有可用的详细记录，暂时无法计算这些指标。" if zh else
-                f"No usable detailed records are available for {dates.get('start_date')}–{dates.get('end_date')}; these metrics cannot be calculated.")
+        span = friendly_range(dates["start_date"], dates["end_date"], language)
+        text = (f"{span}没有可用的详细记录，这几项暂时算不出来。" if zh else
+                f"There are no usable detailed records for {span}, so I can't work these out.")
         available = output.get("available_period")
         if available:
-            text += (f"目前已有记录的日期范围是{available['start_date']}—{available['end_date']}，可以另行指定这段时间查询。" if zh else
-                     f" Available records cover {available['start_date']}–{available['end_date']}; you can request those dates separately.")
+            covered = friendly_range(available["start_date"], available["end_date"], language)
+            text += f"{covered}是有记录的，可以换这段时间看看。" if zh else f" There are records for {covered} if you'd like to look at those."
         return text
-    items = []
-    specs = [("sleep_onset", "mean_sleep_onset", "平均入睡时刻", "Mean sleep onset", ""),
-             ("wake_time", "mean_wake_time", "平均最终醒来时刻", "Mean final wake-up", ""),
-             ("awakenings", "mean_night_awakenings", "平均每晚夜醒", "Mean awakenings per night", "次" if zh else " awakenings"),
-             ("awake", "mean_awake_min", "平均每晚夜间清醒", "Mean awake time per night", "分钟" if zh else " min"),
-             ("deep", "mean_deep_sleep_min", "平均每晚深睡", "Mean deep sleep per night", "分钟" if zh else " min"),
-             ("light", "mean_light_sleep_min", "平均每晚浅睡", "Mean light sleep per night", "分钟" if zh else " min"),
-             ("rem", "mean_rem_sleep_min", "平均每晚REM睡眠", "Mean REM sleep per night", "分钟" if zh else " min")]
+    specs = [("sleep_onset", "mean_sleep_onset", "{}左右睡着", "fell asleep around {}"),
+             ("wake_time", "mean_wake_time", "{}左右醒来", "woke up around {}"),
+             ("awakenings", "mean_night_awakenings", "每晚中途醒{}次", "woke {} times a night"),
+             ("awake", "mean_awake_min", "每晚中途清醒约{}分钟", "spent about {} minutes awake during the night"),
+             ("deep", "mean_deep_sleep_min", "每晚深睡约{}分钟", "got about {} minutes of deep sleep a night"),
+             ("light", "mean_light_sleep_min", "每晚浅睡约{}分钟", "got about {} minutes of light sleep a night"),
+             ("rem", "mean_rem_sleep_min", "每晚 REM 约{}分钟", "got about {} minutes of REM sleep a night")]
     selected = [spec for spec in specs if spec[0] in requested or ("stages" in requested and spec[0] in {"deep", "light", "rem"})]
-    for metric, key, chinese, english, unit in selected:
+    items = []
+    for metric, key, chinese, english in selected:
         value = stats.get(key)
         if value is not None:
-            formatted = value if isinstance(value, str) else f"{value:.1f}"
-            items.append(f"{chinese if zh else english}：{formatted}{unit}")
-    intro = f"{dates.get('start_date')}—{dates.get('end_date')}"
-    text = "" if daily and not include_means else intro + "\n" + ("；" if zh else "; ").join(items) + ("。" if zh else ".")
-    expected = stats["expected_nights"]
+            shown = value if isinstance(value, str) else f"{value:.1f}" if metric == "awakenings" else str(int(value + .5))
+            items.append((chinese if zh else english).format(shown))
+    span, expected = friendly_range(dates["start_date"], dates["end_date"], language), stats["expected_nights"]
+    text = "" if daily and not include_means or not items else (
+        f"{span}这段时间，平均下来{_join(items, language)}。" if zh else f"On average over {span}, you {_join(items, language)}.")
     if count < expected:
-        text += (f"\n{count}/{expected}晚有详细记录，缺失未补零。" if zh else
-                 f"\n{count}/{expected} nights have detailed records; missing nights were not filled with zero.")
+        note = (f"{expected}晚里有{count}晚的详细记录，缺的没有算进去。" if zh else
+                f"That's based on the {count} of {expected} nights with detailed records; the missing ones aren't counted.")
+        text += ("" if zh or not text else " ") + note
     if daily:
         fields = {"sleep_onset": "sleep_onset", "wake_time": "wake_time", "awakenings": "night_awakenings",
                   "awake": "awake_min", "deep": "deep_sleep_min", "light": "light_sleep_min", "rem": "rem_sleep_min"}
@@ -183,53 +244,48 @@ def render_facts(output, plan, language):
             text += "\n" + render_facts(output, replace(plan, metrics=tuple(remaining)), language)
         return text
     if (plan.brief_record_recap or plan.lead_change) and output.get("difference_min") is not None:
-        cur, prev, delta = output["current"], output["previous"], output["difference_min"]
-        if zh:
-            change = f"平均每晚比此前一周{'少' if delta < 0 else '多'}{abs(delta):.1f}分钟" if delta else "两周平均时长相同"
-            means = f"这一周平均{cur['mean_sleep_min']:.1f}分钟、此前一周{prev['mean_sleep_min']:.1f}分钟"
-            return (change + "，" + means if plan.lead_change else means + "，" + change) + "。"
-        change = (f"{abs(delta):.1f} minutes {'more' if delta > 0 else 'less'} per night" if round(delta, 1)
-                  else "the same mean per night")
-        return f"The selected period averaged {cur['mean_sleep_min']:.1f} minutes, versus {prev['mean_sleep_min']:.1f} previously: {change}."
+        if plan.lead_change:
+            return record_summary(output, language, lead_with_change=True)
+        # A one-sentence recap: both averages and the change, nothing else.
+        cur, prev = (sleep_length(output[key]["mean_sleep_min"], language) for key in ("current", "previous"))
+        change = comparison_answer(output, language)
+        return (f"这一周平均每晚约{cur}，前一周约{prev}，{change}" if zh else
+                f"About {cur} a night this time, versus about {prev} the week before: {change[0].lower()}{change[1:]}")
     if not metrics or "comparison" in metrics:
         # A comparison question gets its "more or less" answer first.
-        return record_summary(output, language, lead_with_change="comparison" in metrics)
+        return record_summary(output, language, lead_with_change="comparison" in metrics, exact=plan.exact_values)
     current = output["current"]
     parts = []
     if "mean" in metrics:
-        mean = current["mean_sleep_min"]
-        if mean is None:
-            parts.append("所选期间没有有效记录，暂无可用均值。" if zh else "No valid records are available for an average.")
-        else:
-            hours, minutes = divmod(round(mean, 1), 60)
-            duration = f"{int(hours)}小时{minutes:g}分钟" if zh else f"{int(hours)} h {minutes:g} min"
-            dates = output.get("period") or {}
-            span = "这两周" if current["expected_nights"] == 14 else "这一周"
-            label = f"你查看的{span}（{dates.get('start_date', '')}—{dates.get('end_date', '')}）"
-            parts.append(f"{label}平均每晚睡了{duration}（{mean:.1f}分钟）。" if zh else f"Average recorded sleep: {duration} ({mean:.1f} minutes).")
-            expected = current["expected_nights"]
-            if current["valid_nights"] < expected:
-                parts.append(f"均值仅依据{current['valid_nights']}/{expected}晚有效记录。" if zh else f"Based on {current['valid_nights']}/{expected} recorded nights only.")
+        parts.append(_average_sentence({**output, "previous": None}, language, coverage="coverage" not in metrics, exact=plan.exact_values))
     if "coverage" in metrics:
         n, expected = current["valid_nights"], current["expected_nights"]
-        parts.append(f"有{n}/{expected}晚有效记录，缺少{expected-n}晚，覆盖率{current['coverage']:.1%}。" if zh else f"{n}/{expected} recorded nights; {expected-n} unavailable; coverage {current['coverage']:.1%}.")
+        if n == expected:
+            parts.append(f"{expected}晚都有记录。" if zh else f"All {expected} nights have records.")
+        else:
+            parts.append(f"{expected}晚里有{n}晚的记录，缺了{expected - n}晚，缺的没有算进去。" if zh else
+                         f"{n} of the {expected} nights have records; the {expected - n} without aren't counted.")
     daily = (output.get("daily_records") or {}).get("current") or []
     valid = [row for row in daily if row["sleep_valid"]]
     if "extrema" in metrics:
         if valid:
             choices = []
             if "longest" not in metrics or "shortest" in metrics:
-                choices.append(("最短" if zh else "Shortest", min(r["sleep_min"] for r in valid)))
+                choices.append(("最短" if zh else "shortest", min(r["sleep_min"] for r in valid)))
             if "shortest" not in metrics or "longest" in metrics:
-                choices.append(("最长" if zh else "Longest", max(r["sleep_min"] for r in valid)))
+                choices.append(("最长" if zh else "longest", max(r["sleep_min"] for r in valid)))
             for label, value in choices:
-                dates = ", ".join(row["record_date"] for row in valid if row["sleep_min"] == value)
-                parts.append(f"{label}：{dates}，{value}分钟。" if zh else f"{label}: {dates}, {value} minutes.")
+                dates = _join([friendly_date(row["record_date"], language) for row in valid if row["sleep_min"] == value], language)
+                parts.append(f"睡得{label}的是{dates}，睡了{sleep_length(value, language)}。" if zh else
+                             f"Your {label} night was {dates}, at {sleep_length(value, language)}.")
         else:
-            parts.append("暂无有效逐夜记录可比较。" if zh else "No valid nightly records are available to compare.")
+            parts.append("这段时间没有可用的逐夜记录，比不出长短。" if zh else "There are no usable nightly records here, so I can't compare the nights.")
     if "daily" in metrics:
-        parts.extend(f"{r['record_date']}: " + (f"{r['sleep_min']} min" if r["sleep_valid"] else ("无记录" if zh else "unavailable")) for r in daily)
-    return "\n".join(parts) or record_summary(output, language)
+        parts.append("\n".join(f"- {friendly_date(r['record_date'], language)}" + ("：" if zh else ": ") +
+                     (sleep_length(r["sleep_min"], language) if r["sleep_valid"] else ("没有记录" if zh else "no record")) for r in daily))
+    if len(parts) > 1 and "daily" not in metrics:
+        return ("" if zh else " ").join(parts)
+    return "\n\n".join(parts) or record_summary(output, language)
 
 
 def render_single_record(output, plan, language):
@@ -239,32 +295,49 @@ def render_single_record(output, plan, language):
     rows = (output.get("daily_records") or {}).get("current") or []
     row = next((r for r in rows if r["record_date"] == day), None)
     if not row or not row["sleep_valid"]:
-        return (f"{day}没有可用的睡眠记录，无法判断当天的睡眠情况。" if zh else
-                f"No usable sleep record is available for {day}.")
+        return (f"{friendly_date(day, language)}没有可用的睡眠记录，所以那晚睡得怎么样我也看不到。" if zh else
+                f"There's no usable sleep record for {friendly_date(day, language)}, so I can't see how that night went.")
     metrics = set(plan.metrics) - {"daily", "coverage", "comparison", "extrema", "shortest", "longest"}
     if not metrics:
         metrics = {"mean", "sleep_onset", "wake_time", "awakenings", "awake", "stages"}
     if "stages" in metrics:
         metrics.update({"deep", "light", "rem"})
-    parts = []
+    phrases, gaps = [], []
     if "mean" in metrics:
-        hours, minutes = divmod(row["sleep_min"], 60)
-        parts.append(f"睡眠时长{hours}小时{minutes}分钟" if zh else f"Sleep duration: {hours} h {minutes} min")
-    fields = [("sleep_onset", "sleep_onset", "入睡", "Sleep onset"), ("wake_time", "wake_time", "最终醒来", "Final wake-up"),
-              ("awakenings", "night_awakenings", "夜间醒来", "Awakenings"), ("awake", "awake_min", "夜间清醒", "Awake"),
-              ("deep", "deep_sleep_min", "深睡", "Deep sleep"), ("light", "light_sleep_min", "浅睡", "Light sleep"),
-              ("rem", "rem_sleep_min", "REM睡眠", "REM sleep")]
+        phrases.append(f"睡了{sleep_length(row['sleep_min'], language)}" if zh else f"slept {sleep_length(row['sleep_min'], language)}")
+    fields = [("sleep_onset", "sleep_onset", "入睡时间", "sleep-onset time"), ("wake_time", "wake_time", "醒来时间", "wake-up time"),
+              ("awakenings", "night_awakenings", "夜醒次数", "awakenings"), ("awake", "awake_min", "中途清醒时长", "time awake"),
+              ("deep", "deep_sleep_min", "深睡时长", "deep sleep"), ("light", "light_sleep_min", "浅睡时长", "light sleep"),
+              ("rem", "rem_sleep_min", "REM时长", "REM sleep")]
+    stages = []
     for metric, field, cn, en in fields:
         if metric not in metrics:
             continue
         value = row.get(field)
         if value is None:
-            description = "缺少记录" if zh else "unavailable"
-        elif metric in {"sleep_onset", "wake_time"}:
-            description = datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M")
+            gaps.append(cn if zh else en)
+        elif metric == "sleep_onset":
+            onset = datetime.fromisoformat(value)
+            before = onset.date().isoformat() != day
+            phrases.append(f"{'前一天' if before else '当天'}{onset:%H:%M}睡着" if zh else f"fell asleep at {onset:%H:%M}" + (" the evening before" if before else ""))
+        elif metric == "wake_time":
+            phrases.append(f"{datetime.fromisoformat(value):%H:%M}醒来" if zh else f"woke up at {datetime.fromisoformat(value):%H:%M}")
+        elif metric == "awakenings":
+            phrases.append((f"中途醒了{value}次" if value else "中途没有醒来的记录") if zh else
+                           ("woke " + {1: "once", 2: "twice"}.get(value, f"{value} times") + " during the night" if value else "had no recorded awakenings"))
+        elif metric == "awake":
+            phrases.append(f"中途共清醒{value}分钟" if zh else f"were awake for {value} minute{'' if value == 1 else 's'} in total")
         else:
-            description = f"{value}" + (("次" if metric == "awakenings" else "分钟") if zh else (" times" if metric == "awakenings" else " min"))
-        parts.append(f"{cn if zh else en}：{description}")
-    if not parts:
-        parts.append("当天有有效记录" if zh else "A valid record is available")
-    return (f"{day}的睡眠记录：\n" if zh else f"Sleep record for {day}:\n") + ("；" if zh else "; ").join(parts) + ("。时间为Europe/Berlin当地时间。" if zh else ". Times are local to Europe/Berlin.")
+            stages.append(f"{cn.removesuffix('时长')}{' ' if metric == 'rem' else ''}{value}分钟" if zh else f"{value} minutes of {en}")
+    label = night_label(day, language, output.get("as_of_date"))
+    sentences = []
+    if phrases:
+        sentences.append(f"{label}，你{_join(phrases, language)}。" if zh else f"{label}, you {_join(phrases, language)}.")
+    if stages:
+        sentences.append((f"其中{'、'.join(stages)}。" if phrases else f"{label}，{'、'.join(stages)}。") if zh else
+                         (f"That included {_join(stages, language)}." if phrases else f"{label}, you got {_join(stages, language)}."))
+    if gaps:
+        sentences.append(f"{'、'.join(gaps)}没有记录。" if zh else f"There's no record of your {_join(gaps, language)} for that night.")
+    if not sentences:
+        sentences.append(f"{label}有记录。" if zh else f"{label}, there is a sleep record.")
+    return ("" if zh else " ").join(sentences)

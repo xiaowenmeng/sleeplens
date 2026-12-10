@@ -75,7 +75,7 @@ def test_today_is_queryable_but_tomorrow_is_not():
     tomorrow = analyze_sleep(**query, start_date="2026-11-27", end_date="2026-11-27")
     assert tomorrow["error"]["code"] == "period_not_finished"
     reply = unavailable_period_reply(("2026-11-27", "2026-11-27"), TODAY, "English")
-    assert "2026-11-26" in reply and "last night" in reply
+    assert "November 26, 2026" in reply and "last night" in reply
 
 
 def test_past_seven_days_include_last_night():

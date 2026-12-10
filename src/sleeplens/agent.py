@@ -36,7 +36,7 @@ from sleeplens.reply_policy import (
 )
 
 
-PROMPT_VERSION = "prompt-v1"
+PROMPT_VERSION = "prompt-v2"
 
 
 def _span_days(arguments):
@@ -76,11 +76,14 @@ class ChatSession:
         self._verified_record_turn = None
         self._record_scope = None
         self._last_emergency_turn = None
+        self._check_in_turn = None
 
     def _local_reply(self, question, answer, category, reason=None, *, selected_query=None):
         """A complete result envelope, independent of models and knowledge files."""
         if category == "emergency":
             self._last_emergency_turn = self._turn_number
+            if reason == "self_harm_concern":
+                self._check_in_turn = self._turn_number  # The reply asks a question.
         return {
             "status": "answered", "mode": "live", "session_id": self.session_id,
             "turn_number": self._turn_number, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -153,10 +156,14 @@ class ChatSession:
                 self._language = "English"
         original_question = question
         urgent_context = self._last_emergency_turn is not None and self._turn_number - self._last_emergency_turn <= 3
-        request_policy = classify_request(question, urgent_context=urgent_context)
+        request_policy = classify_request(question, urgent_context=urgent_context,
+                                          answering_check_in=self._check_in_turn == self._turn_number - 1)
         if request_policy.categories and not request_policy.remaining:
             record = self._medical_record_context(question, selected_query) if request_policy.categories == ("medical_boundary",) else None
-            answer = (medical_boundary_reply(self._language, record=record) if request_policy.categories == ("medical_boundary",) else
+            # A matching record only helps with "do I have…" questions, not doses.
+            if request_policy.reason != "diagnosis_boundary":
+                record = None
+            answer = (medical_boundary_reply(self._language, record=record) if record else
                       boundary_reply(request_policy, self._language))
             local = self._local_reply(original_question, answer, request_policy.categories[0], request_policy.reason,
                                       selected_query=selected_query)
@@ -314,8 +321,8 @@ class ChatSession:
         if plan.date_error:
             introduction = identity_reply(self._language) + "\n\n" if plan.intro_requested else ""
             if plan.date_error == "missing_month":
-                return fail("date_clarification", introduction + (f"你指哪年哪月的这一天？请提供完整日期，例如{berlin_today().isoformat()}。" if self._language == "Chinese" else f"Which month and year do you mean? Please provide a full date, such as {berlin_today().isoformat()}."))
-            return fail("date_clarification", introduction + ("请提供一个有效的具体日期，或连续七天、十四天的起止日期；本次未执行记录查询。" if self._language == "Chinese" else "Please provide a valid date, or a 7- or 14-day range. No record lookup was executed."))
+                return fail("date_clarification", introduction + (f"你说的是哪个月的这一天呢？给我一个完整日期就行，比如{berlin_today().isoformat()}。" if self._language == "Chinese" else f"Which month do you mean? A full date works best, such as {berlin_today().isoformat()}."))
+            return fail("date_clarification", introduction + ("这个日期我没看明白，所以还没去查。可以给我一个具体日期，或者连续七天、十四天的起止日期。" if self._language == "Chinese" else "I couldn't make sense of that date, so I haven't looked anything up. Try a single date, or a 7- or 14-day range."))
         target_profile = plan.profile_id or (selected_query or {}).get("profile_id")
         if record_output and target_profile and target_profile != record_output["profile_id"]:
             plan = plan_query(question, today=berlin_today(), selected_query=selected_query)
@@ -386,7 +393,7 @@ class ChatSession:
                 text = identity_reply(self._language) + "\n\n" + text
             if plan.population_scope == "mixed":
                 text = ("成人部分：\n" if self._language == "Chinese" else "Adult portion:\n") + text
-                text += ("\n\n孩子部分：当前知识库缺少适用于儿童的针对性依据，不能直接套用上述成人说明。" if self._language == "Chinese" else "\n\nChild portion: the current library lacks child-specific evidence. The adult explanation above must not be applied to the child.")
+                text += ("\n\n孩子部分：我这里没有针对儿童的资料，上面说的是成人，别直接套到孩子身上，最好问问儿科医生。" if self._language == "Chinese" else "\n\nFor the child: I don't have material on children's sleep, and what's above is for adults, so please don't apply it to them. A pediatrician is the right person to ask.")
             if current and current[-1].get("role") == "assistant":
                 current[-1]["content"] = text
             result.update(status="answered", answer=text)
@@ -460,13 +467,13 @@ class ChatSession:
             current.append({"role": "assistant", "content": reply})
             return accept(reply)
         if plan.experience_reply and experience_context["association"] == "needs_clarification":
-            reply = ("你说的是哪一天的睡眠，或刚才哪份记录？确认后，我可以把这个感受和记录一起看。" if self._language == "Chinese" else
-                     "Which night's sleep or record do you mean? Once that is clear, I can relate your experience to it.")
+            reply = ("你说的是哪一天的睡眠呀？告诉我日期，我把你的感受和那晚的记录放在一起看。" if self._language == "Chinese" else
+                     "Which night are you thinking of? Give me the date and I'll look at how you felt alongside that night's record.")
             result["answer_validation"]["status"] = "experience_scope_clarification"
             current.append({"role": "assistant", "content": reply})
             return accept(reply)
         if plan.population_scope == "unclear" and plan.task in {"health", "combined"}:
-            reply = ("你想了解的是你自己的睡眠，还是孩子或其他人的睡眠？这会影响现有资料是否适用。" if self._language == "Chinese" else "Whose sleep are you asking about: your own, the child's, or someone else's? This affects which evidence applies.")
+            reply = ("你问的是你自己的睡眠，还是孩子或其他人的？不同人适用的资料不一样，我先确认一下。" if self._language == "Chinese" else "Is this about your own sleep, the child's, or someone else's? The advice differs, so I want to be sure.")
             result["answer_validation"]["status"] = "subject_clarification"
             current.append({"role": "assistant", "content": reply})
             return accept(reply)
@@ -477,14 +484,15 @@ class ChatSession:
             current.append({"role": "assistant", "content": text})
             return accept(text)
         if plan.unsupported_window:
-            text = ("目前支持单日、连续七天或十四天的记录。请提供具体日期或起止日期，也可以使用页面所选日期。" if self._language == "Chinese"
-                    else "I can read a single date or a 7- or 14-day window. Please specify a date or range, or use the selected dates.")
+            text = ("这么长的时间段我还看不了，目前可以看一天、连续七天或十四天。告诉我想看哪几天，或者直接用页面上选好的日期。" if self._language == "Chinese"
+                    else "That's a longer stretch than I can look at. I can do one day, seven days or fourteen days. Tell me which dates, or use the ones selected on the page.")
             result["answer_validation"]["status"] = "scope_clarification"
             current.append({"role": "assistant", "content": text})
             return accept(text)
         if plan.special_population and plan.task in {"health", "combined"}:
-            text = ("当前知识库主要是一般成年人的睡眠资料，缺少适用于你提到人群的针对性依据，不能直接套用成人建议。你可以向相应的专业人员咨询。" if self._language == "Chinese"
-                    else "The current library mainly covers general adult sleep. It lacks population-specific evidence for this question, so I cannot directly apply adult guidance; seek appropriate professional advice.")
+            applies = re.search(r"适用|能用|一样吗|\b(?:apply|applies|same|suitable|valid)\b", question, re.I)
+            text = (("不能直接套用。" if self._language == "Chinese" else "No, not directly. ") if applies else "") + ("我手上的资料主要讲一般成年人，没有针对你说的这种情况的依据，硬套成人建议不合适。这个最好问问相关的医生或专业人员。" if self._language == "Chinese"
+                    else "What I have is mostly about adults in general, and it isn't right to stretch that to this situation. A doctor or specialist who knows it would be the best person to ask.")
             result["answer_validation"]["status"] = "scope_clarification"
             current.append({"role": "assistant", "content": text})
             return accept(text)
@@ -609,6 +617,17 @@ class ChatSession:
                         event = {"tool": call.function.name, "tool_call_id": call.id,
                                  "executed": False, "validated_arguments": None, "result": None}
                         result["tool_events"].append(event)
+                        if (call.function.name == ANALYZE_TOOL_NAME and isinstance(arguments, dict)
+                                and {"profile_id", "start_date", "end_date"} <= set(arguments)):
+                            # The user's profile and dates are already resolved. Use them
+                            # rather than failing when the model reads "yesterday" differently.
+                            scope_arguments = {**({"profile_id": plan.profile_id} if plan.profile_id else {}),
+                                               **({"start_date": plan.period[0], "end_date": plan.period[1]} if plan.period else {})}
+                            if any(arguments[key] != value for key, value in scope_arguments.items()):
+                                event["corrected_from"] = dict(arguments)
+                                arguments = {**arguments, **scope_arguments}
+                                if _span_days(arguments) != 7 and arguments.get("compare_previous") is True:
+                                    arguments["compare_previous"] = False
                         allowed = {schema["function"]["name"] for schema in tools}
                         if call.function.name not in allowed:
                             return fail("unknown_tool", "模型请求了未开放的工具，已拒绝执行。")
@@ -749,11 +768,13 @@ class ChatSession:
                 clarifying = (bool(re.fullmatch(r"[^。！.!\n]{1,120}[？?]", message.content.strip())) or
                               (bool(re.match(r"(?:请(?:选择|提供|确认|告诉)|please (?:select|provide|confirm))", message.content.strip(), re.I))
                                and not re.search(r"平均|均值|\baverage\b|\bmean\b", message.content, re.I)))
+                lookup_missing = False
                 if (plan.task in {"records", "combined"} and record_output is None
                         and not failed_record_lookup
                         and (selected_query or (plan.profile_id and plan.period) or QUANTITY.search(message.content)
                              or SUMMARY_TOKEN in message.content)
                         and not clarifying):
+                    lookup_missing = True
                     problem = "Obtain the requested record result with analyze_sleep before giving record facts; never reuse a different profile or period."
                 if (set(plan.metrics).intersection({"extrema", "daily"}) and record_output
                         and not (record_output.get("daily_records") or {}).get("current")):
@@ -774,6 +795,34 @@ class ChatSession:
                     # Discard rejected prose from successful conversation history.
                     current.pop()
                     messages.pop()
+                    wanted = expected_record_scope(plan, selected_query or {})
+                    if lookup_missing and wanted["profile_id"] and wanted["period"] and len(result["tool_events"]) < 2:
+                        # The model answered a record question without looking. The
+                        # scope is known, so fetch it instead of only complaining.
+                        query = {"profile_id": wanted["profile_id"], "start_date": wanted["period"][0],
+                                 "end_date": wanted["period"][1], "compare_previous": bool(wanted["compare_previous"])}
+                        call_id = "guard-lookup-" + uuid4().hex
+                        output = dispatch_tool(ANALYZE_TOOL_NAME, query)
+                        self._record_history_blocked = True
+                        record_output = output if output.get("current") and output["status"] in USABLE_RESULTS else None
+                        self._remember_record_result(output, plan, selected_query or {})
+                        result["tool_events"].append({"tool": ANALYZE_TOOL_NAME, "tool_call_id": call_id,
+                            "initiated_by": "answer_guard", "executed": output["status"] != "invalid_input",
+                            "validated_arguments": query, "result": output})
+                        pair = [{"role": "assistant", "tool_calls": [{"id": call_id, "type": "function",
+                                 "function": {"name": ANALYZE_TOOL_NAME, "arguments": json.dumps(query)}}]},
+                                {"role": "tool", "tool_call_id": call_id,
+                                 "content": json.dumps({key: value for key, value in output.items() if key not in {
+                                     "synthetic", "schema_version", "rule_version", "dataset_version", "timezone", "as_of_date"}},
+                                     ensure_ascii=False, allow_nan=False)}]
+                        current.extend(pair)
+                        messages.extend(pair)
+                        scope = stage_response_scope(question, plan)
+                        if (scope and not scope.independent_question
+                                and scoped_record(record_output, plan, selected_query or {}) is not None):
+                            result["answer_validation"]["status"] = "application_record_composition"
+                            current.append({"role": "assistant", "content": ""})
+                            return accept("")
                     if needs_health and not has_health_citation and len(result["tool_events"]) < 2:
                         query = search_query(question, plan)
                         call_id = "guard-search-" + uuid4().hex

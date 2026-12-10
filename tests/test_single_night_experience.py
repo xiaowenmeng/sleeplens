@@ -239,7 +239,7 @@ def test_actual_record_gaps_are_preserved(monkeypatch, fault, answer, state):
     elif fault == "missing":
         assert "没有可用" in result["record_availability"]["message"]
     else:
-        assert "失败" in result["answer"] or "无效" in result["answer"]
+        assert "失败" in result["answer"] or "数据有问题" in result["answer"]
         assert result["reply_policy"]["category"] in {"data_missing", "tool_failure"}
 
 
@@ -282,7 +282,7 @@ def test_actual_ui_uses_conversation_language_and_only_real_gap_notices(monkeypa
     assert "Available information is shown below" not in captions
     if missing:
         shown = "\n".join(item.value for item in app.markdown)
-        assert ("没有可用的睡眠记录" if language == "Chinese" else "No usable sleep records are available") in shown
+        assert ("没有可用的睡眠记录" if language == "Chinese" else "no usable sleep record") in shown
         assert turn["reply_policy"]["category"] == "data_missing"
     else:
         assert turn["answer_validation"]["warnings"][0]["source"] == "heuristic"

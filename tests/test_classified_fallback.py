@@ -136,7 +136,7 @@ def test_mixed_requests_keep_real_values_and_explain_only_the_boundary(question)
     result = ChatSession(Client(call(), "这晚记录睡眠410分钟。")).ask(question, selected_query=WEEK)
     assert "410" in result["answer"] and result["tool_events"][0]["result"]["status"] == "ok"
     assert result["reply_policy"]["partial"] is True
-    assert "医生" in result["answer"] or "范围" in result["answer"]
+    assert "医生" in result["answer"] or "只熟悉睡眠" in result["answer"]
 
 
 @pytest.mark.parametrize("question", [
@@ -160,7 +160,7 @@ def test_unsupported_normality_does_not_hide_a_real_calculated_percentage():
     assert "22.9%" in result["answer"] and "94" in result["answer"] and "410" in result["answer"]
     assert "正常" in result["answer"] and "已经达标" not in result["answer"]
     assert result["reply_policy"]["category"] == "knowledge_insufficient"
-    assert "近期" in result["answer"] or "记录" in result["answer"]
+    assert "22.9%" in result["answer"] and "足够依据" in result["answer"]
 
 
 def test_empty_search_does_not_discard_successful_record_facts(monkeypatch):
@@ -176,7 +176,7 @@ def test_empty_search_does_not_discard_successful_record_facts(monkeypatch):
     assert "410" in shown or "6小时50分钟" in shown
     assert "治好" not in result["answer"]
     assert result["reply_policy"]["category"] == "knowledge_insufficient"
-    assert "原因" in result["answer"] or "可靠" in result["answer"]
+    assert "原因" in result["answer"] or "说不准" in result["answer"]
 
 
 def test_missing_knowledge_has_a_next_step_without_fabricated_sources(monkeypatch):
@@ -184,7 +184,7 @@ def test_missing_knowledge_has_a_next_step_without_fabricated_sources(monkeypatc
     result = ChatSession(Client(call("search_sleep_knowledge", {"query": "uncovered"}),
                                 "建议每天提前90分钟上床。", "建议每天提前90分钟上床。")).ask("这种新饮料如何改善睡眠？")
     assert result["reply_policy"]["category"] == "knowledge_insufficient"
-    assert "可靠" in result["answer"] and "记录" in result["answer"]
+    assert "资料还不够" in result["answer"] and "记录" in result["answer"]
     assert not result["citation_check"]["references"] and "90" not in result["answer"]
 
 
@@ -252,7 +252,7 @@ def test_missing_current_week_preserves_verified_previous_week_without_a_differe
         "比较2026-10-26至2026-11-01的睡眠时长和前一周。", selected_query=args)
     assert result["reply_policy"]["reason"] == "no_records"
     facts = result["verified_record_facts"]
-    assert "2026-10-19" in facts and "390" in facts
+    assert "2026年10月19日" in facts and "6小时30分钟" in facts
     assert "差值" not in facts and "变长" not in facts and "变短" not in facts
     assert public_calculations(result)[0]["previous"]["valid_nights"] == 7
 
