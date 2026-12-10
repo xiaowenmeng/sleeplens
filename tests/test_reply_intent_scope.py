@@ -84,7 +84,8 @@ def test_assessment_stops_after_values_current_evidence_limit_and_one_next_step(
     assert not any(word in text.lower() for word in ["及格线", "universal", "earlier", "bedtime", "may reflect", "浅睡", "light sleep", "rem", "|", "supported part"])
     assert not result["citation_check"]["references"]
     assert result["calculations"] and len(result["calculations"]) == 1
-    assert len([s for s in text.replace("。", ".").split(".") if s.strip()]) <= 5  # Includes the decimal separator.
+    import re
+    assert len([s for s in re.split(r"。|\.(?!\d)", text) if s.strip()]) <= 3  # Value, general limit, own nights.
 
 
 @pytest.mark.parametrize("question", [
@@ -94,7 +95,7 @@ def test_no_records_names_the_requested_metric_and_date(question):
     args = {**DAY, "start_date": "2026-12-22", "end_date": "2026-12-22"}
     result = ChatSession(Client(evidence(args), "这天没有记录。", "这天没有记录。")).ask(question, selected_query=DAY)
     text = displayed(result)
-    assert "2026-12-22" in text and ("深睡占比" in text or "deep sleep percentage" in text.lower())
+    assert ("2026年12月22日" in text or "December 22, 2026" in text) and ("深睡占比" in text or "deep sleep percentage" in text.lower())
     assert "2026-11-23" not in text and "0.0%" not in text and "|" not in text
     assert not result["citation_check"]["references"]
     from sleeplens.reply_policy import public_calculations
@@ -155,7 +156,7 @@ def test_medical_followup_does_not_reuse_a_record_after_the_date_changes():
     session.ask("查2026-11-23睡了多久？", selected_query=DAY)
     different = {**DAY, "start_date": "2026-11-24", "end_date": "2026-11-24"}
     result = session.ask("Can you diagnose insomnia from my records?", selected_query=different)
-    assert "medical_record_fact" not in result and "339" not in result["answer"]
+    assert "medical_record_fact" not in result and not any(old in result["answer"] for old in ("339", "5小时39分钟", "5 hours 39 minutes"))
 
 
 def test_full_distribution_is_still_available_when_explicitly_requested():

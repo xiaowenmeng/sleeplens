@@ -115,7 +115,7 @@ def test_incidental_child_mention_does_not_block_the_adult(question):
 def test_child_sleep_gets_a_population_coverage_answer():
     result = ChatSession(None).ask("我家孩子最近睡不好，该怎么办？")
     assert result["status"] == "answered"
-    assert not result["model_calls"] and "针对性依据" in result["answer"]
+    assert not result["model_calls"] and "没有针对你说的这种情况的依据" in result["answer"]
 
 
 def test_mixed_population_keeps_the_adult_part_and_explains_child_scope():
@@ -193,7 +193,7 @@ def test_converted_duration_and_qualifier_in_the_actual_agent(answer, accepted):
 
 
 @pytest.mark.parametrize("query,record_text", [
-    (WEEK, "390"),
+    (WEEK, "6小时30分钟"),
     ({**WEEK, "start_date": "2026-11-09", "end_date": "2026-11-15"}, "没有可用"),
 ])
 def test_partial_health_answer_does_not_hide_the_record_portion(query, record_text):
@@ -228,8 +228,8 @@ def test_failed_advice_still_exposes_the_requested_verified_mean(monkeypatch):
     bad = "本周平均睡眠999分钟。建议你改变作息。"
     result = ChatSession(Client(lookup(WEEK), bad, bad)).ask(
         "查一下我这周的平均睡眠，并给改善建议", selected_query=WEEK)
-    assert "390" in result["verified_record_facts"]
-    assert "7/7" in result["verified_record_facts"]
+    assert "6小时30分钟" in result["verified_record_facts"]
+    assert "7晚都有记录" in result["verified_record_facts"]
     assert "建议" in result["answer"] and "999" not in result["answer"]
     assert "未通过核对的内容" not in result["answer"]
 
@@ -239,7 +239,7 @@ def test_verified_daily_results_survive_invalid_model_numbers(monkeypatch):
     bad = "每天都睡了999分钟。"
     result = ChatSession(Client(lookup(WEEK), bad, bad)).ask("逐夜列出这周睡眠时长", selected_query=WEEK)
     facts = result["verified_record_facts"]
-    assert all(day in facts for day in ["2026-10-19", "2026-10-22", "2026-10-25"])
+    assert all(day in facts for day in ["2026年10月19日", "2026年10月22日", "2026年10月25日"])
     assert "999" not in facts
 
 
@@ -256,7 +256,7 @@ def test_current_profile_failure_never_reuses_historical_facts():
     session = ChatSession(client)
     assert session.ask("P01在2026-10-22睡了多久？")["status"] == "answered"
     result = session.ask("改查P02在2026-11-24睡了多久？")  # Tomorrow's waking date: lookup fails.
-    assert not result.get("verified_record_facts") and "410" not in result["answer"]
+    assert not result.get("verified_record_facts") and "410" not in result["answer"] and "6小时50分钟" not in result["answer"]
 
 
 def test_insufficient_comparison_has_no_fabricated_difference():
@@ -292,5 +292,5 @@ def test_public_ui_keeps_records_and_explains_the_unverified_advice(monkeypatch,
     assert not app.exception
     shown = "\n".join(block.value for block in app.markdown)
     notices = "\n".join(block.value for block in app.warning)
-    assert "390" in shown and "999" not in shown
+    assert "6小时30分钟" in shown and "999" not in shown
     assert "建议" in notices and "未通过核对的内容" not in notices

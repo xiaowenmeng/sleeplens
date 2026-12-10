@@ -23,7 +23,7 @@ from sleeplens.onboarding import (
 )
 
 
-APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v1-first-use-v1"
+APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1"
 
 
 TEXT = {
@@ -38,11 +38,11 @@ TEXT = {
         "change": "Change vs previous", "none": "No data", "not_requested": "Not requested", "not_comparable": "Not comparable",
         "min": "min", "chart": "Night by night", "chart_note": "Points show recorded minutes. Missing nights stay blank; lines stop at gaps.",
         "night": "Night in period", "minutes": "Recorded minutes", "current": "Selected period", "previous": "Previous period",
-        "reading": "Reading this week", "missing": "A missing night is not zero sleep.",
-        "insufficient": "Only part of this week is recorded, so a week-to-week change is not shown.",
-        "limited": "The average uses nights with a valid record. Gaps may affect the comparison.",
-        "descriptive": "Explore this change with the assistant, or ask for a plan for the week ahead.",
-        "no_data": "No usable records are available for these dates. Check Data details for the current profile's coverage.",
+        "reading": "Reading this week", "missing": "A missing night doesn't mean you didn't sleep.",
+        "insufficient": "Some nights are missing, so there isn't enough to compare the two weeks.",
+        "limited": "The average only counts nights with a record, so gaps can affect it.",
+        "descriptive": "Ask the assistant about this change, or for something to try next week.",
+        "no_data": "There are no records for these dates. Data details shows which dates this profile has.",
         "records": "Daily records & download", "wake": "Waking date", "status": "Record status", "period": "Period",
         "valid_state": "Available", "unavailable_state": "Unavailable", "missing_state": "Missing record",
         "json": "Download analysis JSON", "csv": "Download daily CSV", "chat": "Talk about your sleep",
@@ -58,7 +58,7 @@ TEXT = {
         "sources": "Sources behind this answer", "tools": "Calculation & tool details", "library": "Sleep knowledge library",
         "library_note": "Sources include CDC, NIH/NHLBI, NHS, AASM and scoped manufacturer documentation.",
         "structural": "Open the original source for more context.",
-        "error": "The requested view could not be calculated.", "prompt_error": "AI explanations could not start. Check the server configuration.",
+        "error": "Something went wrong working that out.", "prompt_error": "The assistant couldn't start. Please check the server settings.",
         "calls": "Model requests", "tokens": "Tokens", "seconds": "seconds", "tool_count": "Tool requests",
         "trace_error": "The model ran, but the local trace was not saved. Do not resend just to create a log.",
         "complete": "Complete records", "partial": "Partial records", "empty": "No usable records",
@@ -79,8 +79,8 @@ TEXT = {
         "chart": "逐夜记录", "chart_note": "每个点表示记录的分钟数。缺失位置留空，线条在缺口处断开。",
         "night": "这一周的第几夜", "minutes": "记录时长（分钟）", "current": "所选一周", "previous": "此前一周",
         "reading": "如何理解这一周", "missing": "没有记录，不等于没有睡觉。",
-        "insufficient": "这周只有部分夜晚有记录，暂不展示周与周之间的变化。",
-        "limited": "均值根据有记录的夜晚计算，缺失情况可能影响比较。",
+        "insufficient": "有几晚没有记录，还不够拿两周来比。",
+        "limited": "平均值只算有记录的晚上，缺得多的话会有影响。",
         "descriptive": "可以继续问问这段变化，或一起制定接下来一周的睡眠计划。",
         "no_data": "这些日期没有可用记录，可在数据详情中查看当前档案的日期覆盖。",
         "records": "每日记录与下载", "wake": "醒来日期", "status": "记录状态", "period": "周期",
@@ -303,7 +303,7 @@ def _turn(turn, text):
         stage_fallback = (turn.get("answer_validation") or {}).get("fallback") == "stage_assessment"
         if turn["status"] == "answered" or stage_fallback:
             if turn.get("verified_record_facts"):
-                st.caption("本轮已核实的记录（查询部分）" if text is TEXT["中文"] else "Verified records for this request")
+                st.caption("从你的记录里查到的" if text is TEXT["中文"] else "From your records")
                 st.markdown(turn["verified_record_facts"])
             # Keyword-based prose review remains in diagnostics; it is not a
             # failed lookup or evidence of missing subjective experience.
@@ -321,7 +321,7 @@ def _turn(turn, text):
                                 "wants_analysis", "sleep_overview", "personal_assessment", "wants_improvement")))
             if not records_only:
                 if not turn.get("reply_policy") and text is TEXT["English"] and (turn.get("error") or {}).get("code") == "model_error":
-                    st.warning("AI could not finish this request. Your record view is still available.")
+                    st.warning("Sorry, I didn't manage to finish that one. Your sleep records are still here to look at.")
                 else:
                     st.warning(turn["answer"])
             if turn.get("verified_record_facts"):

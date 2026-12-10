@@ -122,7 +122,7 @@ def run_checks():
                 if name == "missing_record":
                     assert result["reply_policy"]["category"] == "data_missing"
                     assert result["reply_policy"]["reason"] == "unavailable_record"
-                    assert "2026-10-24" in result["answer"]
+                    assert "2026年10月24日" in result["answer"]
                 else:
                     assert result["answer"] == normalize_record_format(answer), (name, result["answer"])
                 assert not result["answer_validation"]["repairs"], (name, result["answer_validation"])

@@ -102,7 +102,7 @@ def test_page_introduces_the_project_and_clicking_an_example_does_not_send(monke
     assert not app.exception
     shown = "\n".join(b.value for group in [app.markdown, app.caption] for b in group)
     assert "synthetic" in shown.lower() and "P01" in shown
-    assert "adult" in shown.lower() and "manual" in shown.lower()
+    assert "adult" in shown.lower() and "does the math" in shown.lower()
     captions = "\n".join(b.value for b in app.caption)
     assert not any(text in captions for text in [
         "This course demonstration", "Current profile", "Queryable record dates",

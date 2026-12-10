@@ -95,24 +95,24 @@ def is_product_description(text):
 
 
 def identity_reply(language):
-    return "我是 SleepLens，可以查询和解释睡眠记录。" if language == "Chinese" else "I'm SleepLens. I can look up and explain sleep records."
+    return "我是 SleepLens，一个帮你看懂睡眠记录的 AI 助手。" if language == "Chinese" else "I'm SleepLens, an AI assistant that helps you make sense of your sleep records."
 
 
 def application_reply(kind, language):
     zh = language == "Chinese"
     if kind == "capabilities":
-        return ("你好！我是 SleepLens，可以帮你：\n\n"
-                "- 查看已结束的一周睡眠记录，并与前一周比较。\n"
-                "- 按天查看睡眠时长、入睡和醒来时刻、夜醒次数、清醒分钟数，以及深睡、浅睡和 REM 时长。\n"
-                "- 结合记录与已有资料，解释睡眠变化，讨论你想改善的困扰。\n\n"
-                "你想先看看记录，还是聊聊最近的睡眠？" if zh else
-                "Hello! I'm SleepLens. I can help you:\n\n"
-                "- Explore a completed week of sleep records and compare it with the preceding week.\n"
-                "- View nightly duration, sleep-onset and wake-up times, awakenings, awake minutes, and deep/light/REM totals.\n"
-                "- Explain patterns using your selected records and available sources, and discuss sleep concerns.\n\n"
-                "Would you like to explore records or talk about your sleep?")
+        return ("你好！我是 SleepLens，一个帮你看懂睡眠记录的 AI 助手。你可以让我：\n\n"
+                "- 看看昨晚、这一周或最近两周睡得怎么样，也可以跟前一周比一比。\n"
+                "- 查某一晚的细节：睡了多久、几点睡着和醒来、醒了几次，还有深睡、浅睡和 REM 的时长。\n"
+                "- 聊聊你的睡眠困扰，我会结合记录和可靠的资料来说。\n\n"
+                "想先看看昨晚，还是聊聊最近睡得怎么样？" if zh else
+                "Hi! I'm SleepLens, an AI assistant that helps you make sense of your sleep records. You can ask me to:\n\n"
+                "- Look at last night, this week or the past two weeks, or compare this week with the one before.\n"
+                "- Dig into a single night: how long you slept, when you fell asleep and woke up, how often you woke, and your deep, light and REM sleep.\n"
+                "- Talk through something that's bothering you about your sleep, using your records and reliable sources.\n\n"
+                "Shall we start with last night, or with how you've been sleeping lately?")
     if kind == "greeting":
-        return "你好，我是 SleepLens。想看看睡眠记录，还是聊聊最近睡得怎么样？" if zh else "Hi, I'm SleepLens. Would you like to explore your records or talk about how you've been sleeping?"
+        return "你好呀，我是 SleepLens。想看看昨晚的记录，还是聊聊最近睡得怎么样？" if zh else "Hi, I'm SleepLens. Want to look at last night, or talk about how you've been sleeping lately?"
     if kind == "thanks":
-        return "不客气，有想继续了解的睡眠问题，随时问我。" if zh else "You're welcome. Feel free to ask another sleep question."
+        return "不客气，想到什么随时来问我。" if zh else "You're welcome. Come back any time."
     raise ValueError("Unknown application dialogue kind")

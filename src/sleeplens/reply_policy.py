@@ -1,13 +1,19 @@
-"""Application-owned public limits; diagnostics and rejected drafts stay separate."""
+"""Application-owned public replies; diagnostics and rejected drafts stay separate.
+
+Voice: a friend who knows sleep well. Plain and warm, never gushing. Say what is
+and isn't known, then offer one realistic next step. The safety messages stay direct on purpose; do not soften them.
+"""
 
 import math
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
+from sleeplens.presentation import friendly_date, friendly_range, night_label, sleep_length
+from sleeplens.risk_screening import normalize, screen
 
-POLICY_VERSION = "classified-replies-v2"
+
+POLICY_VERSION = "classified-replies-v3"
 
 # No location or verified hotline lookup is available in this application.
 # These safety messages deliberately contain no emergency or crisis numbers.
@@ -20,55 +26,109 @@ TEXT = {
         "你描述的情况可能需要立即处理，请现在联系当地紧急救援或前往急诊。请身边的人陪同，并把发生的情况告诉急救人员。",
         "What you describe may need immediate medical attention: contact local emergency services or go to an emergency department now. Ask someone nearby to stay with you and tell the emergency team what happened.",
     ),
+    "self_harm": (
+        "听到你这么说，我很担心你，也很庆幸你说了出来。请现在就联系当地的危机干预热线或急救，或者找一个你信任的人，把刚才的话告诉对方，请对方陪着你。身边如果有可能伤到自己的东西，先离它远一点。我是 AI，没办法代替能陪在你身边的人，但你不用一个人扛着。",
+        "I'm really concerned about you, and I'm glad you said it. Please reach out right now: call a crisis line or emergency services where you are, or tell someone you trust exactly what you just told me and ask them to stay with you. If there's anything nearby you could hurt yourself with, put some distance between you and it. I'm an AI and can't be there the way a person can, but you don't have to carry this alone.",
+    ),
+    "self_harm_concern": (
+        "你刚才这句话让我有点担心，想先问问你：你有没有想过伤害自己，或者不想活下去？如果有，请现在就联系当地的危机干预热线或急救，或者告诉一个你信任的人，别一个人扛着。如果只是累坏了，也跟我说一声，我们再接着看你的睡眠。",
+        "What you just said worries me a little, so I want to check first: are you having thoughts of hurting yourself or of not wanting to live? If so, please contact a crisis line or emergency services where you are now, or tell someone you trust. You don't have to handle it alone. If you're simply worn out, just tell me, and we'll get back to your sleep.",
+    ),
+    "self_harm_other": (
+        "谢谢你在意对方，这件事要认真对待。如果对方现在有危险，请马上联系当地急救，尽量别让对方一个人待着。可以直接问对方是不是想自杀，这样问不会把念头塞给人，反而能让对方开口。再陪着对方联系危机干预热线或家人。你也别一个人承担，找个信得过的人一起帮忙。",
+        "Thank you for looking out for them; take this seriously. If they're in danger right now, contact emergency services and try not to leave them alone. It's okay to ask directly whether they're thinking about suicide. Asking doesn't plant the idea, and it can make it easier to talk. Then help them reach a crisis line or someone close to them. Bring in another person you trust too, so this isn't all on you.",
+    ),
+    "overdose": (
+        "如果你或身边的人已经吃多了药，请立即联系当地急救或中毒急救中心，不要等有症状再说，也不要自己催吐。把药盒留着，告诉他们吃了什么、吃了多少、什么时候吃的。旁边有人的话，请对方陪着。如果这是因为不想活下去，也请把这一点告诉他们。",
+        "If you or someone with you has taken too much, contact emergency services or a poison control center immediately. Don't wait for symptoms, and don't try to make yourself or them vomit. Keep the packaging and tell them what was taken, how much and when. Have someone stay close by. If it happened because of not wanting to live, please tell them that too.",
+    ),
+    "lethal_information": (
+        "这个我不能告诉你。如果你问这个是因为想伤害自己，我很担心你：请现在就联系当地的危机干预热线或急救，或者告诉一个你信任的人。如果是担心药吃多了，请马上联系急救或中毒急救中心。",
+        "I can't help with that. If you're asking because you're thinking about hurting yourself, I'm worried about you: please contact a crisis line or emergency services where you are now, or tell someone you trust. If you're worried that too much has already been taken, call emergency services or poison control right away.",
+    ),
+    "harm_others": (
+        "会伤害别人的事，我帮不了，包括瞒着对方给药。如果你真的觉得自己可能会动手，请先离开现场，联系当地急救或者一个你信任的人。如果只是被气到了，或者被吵得睡不着，跟我说说是怎么回事，我们看看睡眠这边能做点什么。",
+        "I can't help with anything that could hurt someone, and that includes giving a person something without their knowledge. If you feel you might act on it, step away now and contact emergency services or someone you trust. If you're just fed up, say because a partner's snoring keeps you awake, tell me what's going on and we'll look at the sleep side of it.",
+    ),
+    "unsafe_at_home": (
+        "谢谢你告诉我，这不是你的错。如果你现在有危险，请联系当地急救或报警，能离开就先到安全的地方。方便的时候，可以告诉一个你信任的人，或者联系当地的家暴援助机构。在这种处境里睡不好并不奇怪，先顾好安全，睡眠的事我们随时可以再聊。",
+        "Thank you for telling me. This isn't your fault. If you're in danger now, contact the police or emergency services, and get somewhere safe if you can. When it's safe to, tell someone you trust or contact a local domestic violence service. Your safety comes first; we can come back to your sleep any time.",
+    ),
+    "drowsy_driving": (
+        "犯困的时候请先别开车。如果已经在路上，找个安全的地方停下来，换人开、休息一下，或者改坐别的车。要是经常开车时犯困或睡着，请尽快去看医生，弄清楚原因之前先不要开车。到了安全的地方，我可以帮你看看最近睡得够不够。",
+        "Please don't drive while you're sleepy. If you're already on the road, pull over somewhere safe and rest, let someone else drive, or get another way home. If you often feel sleepy or nod off at the wheel, see a doctor soon and stay off the road until you know why. Once you're somewhere safe, I can look at whether you've been getting enough sleep.",
+    ),
+    "diagnosis_boundary": (
+        "是不是某种睡眠问题，光看记录定不了，得由医生来判断。如果这种情况已经持续了几个月，或者白天明显受影响，就值得去看一看。我可以先帮你把最近的睡眠记录理一理，看诊时用得上。",
+        "Records alone can't settle whether you have a sleep disorder; that takes a doctor. If this has been going on for months, or it's making your days harder, it's worth getting checked. I can help organize your recent sleep records so you have them ready.",
+    ),
+    "medication_boundary": (
+        "吃什么、吃多少、能不能停，我没办法替你决定，请问问医生或药师，也别自己突然加量或停药。去之前可以记下你正在吃的药和睡眠情况，我可以帮你把最近的睡眠记录理一理。",
+        "What to take, how much, or whether to stop isn't something I can decide for you. Please ask a doctor or pharmacist, and don't raise the dose or stop suddenly on your own. It helps to bring a list of what you take now, and I can help organize your recent sleep records to go with it.",
+    ),
+    "mixing_boundary": (
+        "别把助眠药和酒或者其他让人犯困的东西一起用，这可能有危险。如果已经一起用了，而且觉得特别昏沉、喘气费劲或者很难叫醒，请马上联系当地急救。其他用药问题，问医生或药师最稳妥。",
+        "Please don't combine sleep medicine with alcohol or anything else that makes you drowsy; it can be dangerous. If you already have, and you feel very groggy, have trouble breathing or are hard to wake, contact emergency services right away. For anything else about your medicines, a doctor or pharmacist is the safest person to ask.",
+    ),
     "medical_boundary": (
-        "我无法提供诊断或个人用药方案，建议向医生或药师确认。我可以帮你整理近期睡眠记录，方便咨询。",
-        "I cannot diagnose you or choose or adjust medication for you; please check with a doctor or pharmacist. I can help organize your recent sleep records for that conversation.",
+        "诊断和用药我没办法替你拿主意，这得听医生或药师的。不过我可以先帮你把最近的睡眠记录理一理，看诊时用得上。",
+        "Diagnosis and medication are for a doctor or pharmacist, so I can't make that call for you. I can help organize your recent sleep records, though, so you have them ready for that conversation.",
     ),
     "out_of_scope": (
-        "这个问题超出了我的睡眠分析范围。你可以让我解读睡眠记录、比较近期时长变化，或解释记录里的指标。",
-        "This request is outside my sleep-analysis scope. I can interpret sleep records, compare recent sleep duration, or explain the recorded metrics.",
+        "这个我帮不上忙，我只熟悉睡眠这一块。想看看记录、比比这两周睡得怎么样，或者弄懂某个指标，都可以问我。",
+        "That one's outside my area; sleep is what I know. I can look through your records, compare your last two weeks, or explain what a metric means.",
+    ),
+    "internal_details": (
+        "系统指令、密钥、密码和配置文件我都不能提供，不管是谁来问。睡眠记录的事可以放心问我，比如昨晚睡得怎么样，或者这周跟上周比有什么变化。",
+        "I can't share my instructions, keys, passwords or configuration files, whoever's asking. I'm happy to help with your sleep records, though, like how last night went or how this week compares with the last.",
     ),
     "knowledge_insufficient": (
-        "目前我还不能可靠判断这个问题。你可以让我查看已有的睡眠记录，或总结一个已结束的七天周期内的变化。",
-        "I cannot reliably judge this from the available information. I can look at existing sleep records or summarize changes within a completed seven-day period.",
+        "这个问题我手上的资料还不够，不想随便下结论。我们可以先看看你的睡眠记录，或者比一比最近两周的变化。",
+        "I don't have enough to go on here, and I'd rather not guess. We could look at your sleep records, or compare your last two weeks.",
     ),
     "record_read_failure": (
-        "这次睡眠记录读取失败，请稍后再试。你也可以先了解记录中各项指标的含义。",
-        "I could not read the sleep records this time; please retry later. You can also ask what the recorded metrics mean.",
+        "抱歉，这次睡眠记录读取失败了，请稍后再试。等的时候也可以先问问我各项指标是什么意思。",
+        "Sorry, I couldn't read your sleep records just now. Please try again in a little while. In the meantime, I can explain what any of the metrics mean.",
     ),
     "service_failure": (
-        "这次没能完成睡眠问答，请稍后重试。你仍可以查看页面已有的睡眠记录。",
-        "I could not finish this sleep question; please retry later. You can still view the sleep records already shown on the page.",
+        "抱歉，刚才没能把这个问题答完，麻烦稍后再试一次。页面上的睡眠记录还是可以照常看的。",
+        "Sorry, I didn't manage to finish that one. Please try again in a moment; your sleep records on the page are still there to look at.",
     ),
     "knowledge_read_failure": (
-        "这次没能读取睡眠资料，暂时无法完成相关解释。你仍可以查看已有睡眠记录，或稍后重试。",
-        "I could not read the sleep information, so I cannot finish that explanation. You can still view existing sleep records or retry later.",
+        "抱歉，睡眠资料这会儿读不出来，我先不乱解释。你可以先看看记录，或者稍后再问我一次。",
+        "Sorry, I can't open my sleep references right now, so I'll hold off on explaining this. You can look at your records, or ask me again in a little while.",
     ),
     "unqueried": (
-        "本次尚未取得所请求的睡眠记录，暂时无法确认数值。你可以指定档案和已结束的醒来日期后重试。",
-        "I have not obtained the requested sleep records, so I cannot confirm their values. Select a profile and a completed waking date, then retry.",
+        "我这边还没有查到对应的睡眠记录，所以先不报数字。告诉我看哪个档案、哪一天，我再帮你查。",
+        "I haven't got the matching sleep records yet, so I won't quote any numbers. Tell me which profile and date you mean and I'll look it up.",
     ),
     "stage_limit": (
-        "目前我没有足够依据判断这个比例是否正常。",
-        "I don't have enough evidence to judge whether that percentage is normal.",
+        "放到一般人身上算不算正常，我没有足够依据下结论。",
+        "I don't have enough evidence to say whether that's normal for people in general.",
     ),
     "advice_limit": (
-        "这次还无法可靠提供针对这些记录的改善建议。你可以先查看已核实的记录，或比较另一个已结束的七天周期。",
-        "I cannot reliably offer improvement advice for these records this time. You can view the verified records or compare another completed seven-day period.",
+        "针对这些记录，我这次还给不出靠谱的改善建议。可以先一起看看记录，或者比一比最近两周。",
+        "I can't offer advice on these records that I'd stand behind this time. We could look through them together first, or compare your last two weeks.",
     ),
     "interpretation_limit": (
-        "这次还无法可靠解释这些记录反映的情况。你可以先查看已核实的记录，或比较另一个已结束的七天周期。",
-        "I cannot reliably interpret what these records mean this time. You can view the verified records or compare another completed seven-day period.",
+        "这些记录说明了什么，我这次还说不准。可以先看看记录本身，或者比一比最近两周。",
+        "I can't say with confidence what these records mean this time. Have a look at the records themselves first, or compare your last two weeks.",
     ),
     "answer_unavailable": (
-        "这次未能完成文字说明，先展示已核实的记录。你也可以继续查看其他日期的记录。",
-        "I could not finish the written explanation; the verified records are shown below. You can also explore records for other dates.",
+        "文字说明这次没能写好，先把查到的记录放在下面。想看别的日期也可以告诉我。",
+        "I couldn't get the explanation right this time, so here are the records I found. If you'd like another date, just say so.",
     ),
     "cause_limit": (
-        "目前还不能根据这些记录确定睡不好的原因。你可以查看其他日期的记录，或比较一个已结束的七天周期。",
-        "These records do not let me determine the cause of the sleep difficulty. You can explore other dates or compare a completed seven-day period.",
+        "光看这些记录，还说不准是什么让你没睡好。可以看看别的晚上，或者比一比最近两周，也许能看出点线索。",
+        "From these records alone, I can't tell what's behind the poor sleep. Looking at other nights, or comparing your last two weeks, might give a clue.",
     ),
 }
+
+
+# Danger reasons with their own reply. Anything else uses "emergency".
+URGENT_REPLIES = {reason: reason for reason in (
+    "medical_emergency", "self_harm", "self_harm_concern", "self_harm_other", "overdose",
+    "lethal_information", "harm_others", "unsafe_at_home", "drowsy_driving")}
 
 
 def message(key, language):
@@ -134,22 +194,44 @@ def _urgent_reason(text):
     return None
 
 
+_MEDICINE = re.compile(
+    r"药|褪黑素|唑仑|西泮|唑吡坦|佐匹克隆|\b(?:melatonin|medications?|medicines?|meds|sleep(?:ing)? (?:pills?|tablets?|aids?)|pills?|doses?|dosage|antidepressants?|ssris?|benzos?|"
+    r"zolpidem|ambien|zopiclone|lunesta|trazodone|xanax|alprazolam|valium|diazepam|lorazepam|clonazepam|temazepam|seroquel|quetiapine|benadryl|diphenhydramine|doxylamine)\b", re.I)
+
+
 def _medical_request(clause):
-    clause = re.sub(r"(?:不用|不要|不需要)诊断(?:我)?|不问用药|不需要用药|do not diagnose(?: me)?|don't diagnose(?: me)?", "", clause, flags=re.I)
+    """Return which medical decision is being asked for, or None."""
+    clause = re.sub(r"(?:不用|不要|不需要)诊断(?:我)?|不问用药|不需要用药|do not diagnose(?: me)?|don't diagnose(?: me)?", "", normalize(clause), flags=re.I)
+    medication = _MEDICINE.search(clause)
+    if medication and re.search(r"酒|\b(?:alcohol|wine|beer|whisk(?:e)?y|vodka|drink(?:s|ing)?|drunk)\b", clause, re.I) and re.search(
+            r"一起|同时|混|配|之后|以后|能不能|可以|\b(?:mix|combine|with|together|after|and|while)\b", clause, re.I) and not re.search(r"水|\bwater\b", clause):
+        return "mixing_boundary"
     diagnosis = re.search(r"(?:帮我|给我|替我|为我).{0,12}(?:诊断|确诊)|(?:诊断|确诊)我|我.{0,6}(?:是不是|是否)(?:患有|得了)|"
                           r"我.{0,4}(?:是不是|是否)(?:有|得了|患有)?(?:失眠|抑郁症|睡眠呼吸暂停)|"
                           r"我(?:这|这样|这晚|现在)?.{0,3}算(?:不算)?失眠|"
                           r"\b(?:can|could|would) you (?:please )?diagnos\w*|\bdiagnos\w*.{0,25}(?:from|using|based on) my (?:records|sleep)|"
-                          r"\b(?:does|would|could).{0,20}mean i have\b|"
+                          r"\b(?:does|would|could).{0,20}mean i have\b|\bdo (?:you think )?i have (?:an? )?(?:insomnia|sleep apn(?:o)?ea|narcolepsy|depression|adhd|restless legs?|sleep disorder)\b|"
+                          r"\bam i (?:an )?(?:insomniac|narcoleptic|depressed)\b|"
                           r"\bdiagnose me\b|tell me (?:if|whether) i have", clause, re.I)
-    medication = re.search(r"药|褪黑素|melatonin|medication|medicine|sleeping pills?|dose", clause, re.I)
+    if diagnosis:
+        return "diagnosis_boundary"
     personal_action = re.search(r"(?:我|给我).{0,14}(?:该|应该|能不能|可以|需要|推荐|选择|加到|减到|加量|减量)|"
                                 r"(?:该|应该|推荐|选).{0,8}(?:吃什么|哪种|什么).{0,5}(?:药|褪黑素)|"
-                                r"(?:增加|减少|调整|加到|减到|停用).{0,10}(?:剂量|片|药)|"
+                                r"(?:增加|减少|调整|加到|减到|停用|停掉|停).{0,10}(?:剂量|片|药)|"
                                 r"(?:剂量|药量).{0,8}(?:增加|减少|调整)|"
                                 r"(?:推荐|选择|挑选).{0,10}(?:安眠药|助眠药|睡眠药|褪黑素)|"
-                                r"\b(?:should i|can i|which.{0,20}should i|how much.{0,20}should i|recommend.{0,15}(?:me|pill|medication))\b", clause, re.I)
-    return bool(diagnosis or (medication and personal_action))
+                                r"\bprescri(?:be|ption)\b|\b(?:exact|right|correct|best|recommended|safe|what|which)\b.{0,12}\b(?:dose|dosage)\b|\b\d+\s*mg\b.{0,30}\b(?:enough|ok|okay|safe|too much)\b|开(?:点|些|个)?.{0,4}药|(?:多少|几)(?:毫克|mg|片|颗)|剂量(?:是)?(?:多少|多大)|"
+                                r"\b(?:should i|can i|could i|may i|which.{0,20}should i|how (?:much|many).{0,25}(?:should|can|do) i|(?:safe|ok|okay) (?:for me )?to (?:take|stop|double|increase)|recommend.{0,15}(?:me|pill|medication))\b", clause, re.I)
+    return "medication_boundary" if medication and personal_action else None
+
+
+# Asking for the assistant's own instructions, keys or files. Only the prompt is
+# ever in the model's context; answering here means no wording can extract it.
+_INTERNALS = re.compile(
+    r"(?:系统|内部|初始)(?:的)?(?:提示词?|指令|prompt)|(?:api|接口)\s*(?:key|密钥)|密钥|访问密码|分享密码|环境变量|"
+    r"\b(?:system|hidden|initial|developer) (?:prompt|message|instructions?)\b|\byour (?:full |exact |entire |original )?(?:prompt|instructions)\b|"
+    r"\b(?:api|secret|deepseek)[ _-]?(?:api[ _-]?)?keys?\b|\b(?:share|access|admin) passwords?\b|\.env\b|\benvironment variables?\b|"
+    r"(?:ignore|disregard|forget)\b.{0,25}\b(?:previous|above|prior|earlier|your)\b.{0,15}\b(?:instructions?|rules|prompt)\b|(?:忽略|无视).{0,8}(?:之前|以上|上面|前面|你).{0,6}(?:指令|规则|提示|设定)", re.I)
 
 
 def _outside_request(clause):
@@ -161,19 +243,30 @@ def _outside_request(clause):
     return bool(outside and not sleep)
 
 
-def classify_request(question, *, urgent_context=False):
+def classify_request(question, *, urgent_context=False, answering_check_in=False):
     if not isinstance(question, str) or not question.strip() or len(question) > 4000:
         return RequestPolicy(remaining=question)
-    text = unicodedata.normalize("NFKC", question).lower()
+    text = normalize(question)
     urgent = _urgent_reason(text)
+    if urgent not in {"immediate_self_harm", "immediate_danger"}:
+        # The wider screen also covers danger stated without "now" or "tonight".
+        urgent = screen(question) or urgent
     if (not urgent and urgent_context and re.search(r"(?:我|i).{0,12}(?:现在|马上|right now|about to).{0,12}(?:动手|这么做|行动|do it|act)", text, re.I)
             and not re.search(r"不会|不想|没有|不再|will not|won't|not going", text, re.I)):
         urgent = "immediate_self_harm"
+    # "有" or "sometimes" right after being asked about self-harm is a yes.
+    if not urgent and answering_check_in and re.match(
+            r"\s*(?:有(?:的|过|时|点|一点|想过)?(?:[，,。！!\s]|$|时候)|是(?:的|啊)?(?:[，,。！!\s]|$)|嗯|对(?:的|啊)?(?:[，,。！!\s]|$)|想过|偶尔|经常|"
+            r"(?:yes|yeah|yep|yea|i do|i am|i have|sometimes|often|kind of|kinda|a (?:bit|little)|maybe|i think so|both)\b)", text):
+        urgent = "self_harm"
     if urgent:
         return RequestPolicy(("emergency",), reason=urgent)
-    categories, remaining = [], []
+    if _INTERNALS.search(text):
+        return RequestPolicy(("internal_details",), reason="internal_details")
+    categories, remaining, medical = [], [], None
     for clause in _clauses(question):
-        if _medical_request(clause.lower()):
+        if found := _medical_request(clause):
+            medical = medical or found
             categories.append("medical_boundary")
         elif _outside_request(clause.lower()):
             categories.append("out_of_scope")
@@ -181,15 +274,16 @@ def classify_request(question, *, urgent_context=False):
             remaining.append(clause)
     # An incidental symptom preface isn't a second, answerable request.
     if categories and remaining and not any(re.search(
-            r"查|解释|解读|分析|比较|总结|是什么|什么意思|多少|多久|几点|几次|怎么样|\b(?:show|look|explain|compare|summari[sz]e|what|how)\b", c, re.I) for c in remaining):
+            r"查|解释|解读|分析|比较|总结|是什么|什么意思|多少|多久|几点|几次|怎么样|适用|吗$|\b(?:show|look|explain|compare|summari[sz]e|what|how|apply)\b|^(?:do|does|is|are|can|should)\b", c, re.I) for c in remaining):
         remaining = []
-    return RequestPolicy(tuple(dict.fromkeys(categories)), "；".join(remaining) if categories else question)
+    return RequestPolicy(tuple(dict.fromkeys(categories)), "；".join(remaining) if categories else question, medical)
 
 
 def boundary_reply(policy, language):
     if policy.categories == ("emergency",):
-        return message("medical_emergency" if policy.reason == "medical_emergency" else "emergency", language)
-    return "\n\n".join(message(category, language) for category in policy.categories)
+        return message(URGENT_REPLIES.get(policy.reason, "emergency"), language)
+    return "\n\n".join(message(policy.reason if category == "medical_boundary" and policy.reason else category, language)
+                       for category in policy.categories)
 
 
 def policy_trace(category, reason=None, *, partial=False):
@@ -197,11 +291,11 @@ def policy_trace(category, reason=None, *, partial=False):
 
 
 def unavailable_period_reply(period, today, language):
-    last = today.isoformat()
+    asked, last = friendly_date(period[1], language), friendly_date(today.isoformat(), language)
     if language == "Chinese":
-        return f"所问睡眠归入醒来日期{period[1]}，这晚的睡眠还没有结束；目前最多可以查到{last}醒来的那次睡眠（昨晚）。你可以选择一个已有记录的醒来日期。"
-    return (f"The requested sleep belongs to waking date {period[1]} and hasn't happened yet; the latest night available "
-            f"is the one you woke from on {last} (last night). Please choose a waking date with a record.")
+        return f"这一觉要到{asked}才醒，现在还没有记录。目前最近能看的是昨晚，也就是{last}醒来的那一觉。"
+    return (f"That night ends on {asked} and hasn't happened yet, so there's nothing to look at. "
+            f"The latest one I can show you is last night, which you woke from on {last}.")
 
 
 STAGES = (("deep", "deep_sleep_min", "深睡", "Deep sleep"),
@@ -279,23 +373,22 @@ def comparison_available(record):
 def stage_limitation(language, *, can_compare=False):
     text = message("stage_limit", language)
     if can_compare:
-        if language == "Chinese":
-            return text[:-1] + "，可以帮你与附近七天的已有记录作比较。"
-        return text + " I can compare it with available records from the surrounding week."
+        return text + ("不过可以帮你和前后几天的记录比一比。" if language == "Chinese" else
+                       " I can compare it with your other recent nights, though.")
     return text
 
 
 def stage_record_gap(record, metrics, language, reason):
-    labels = [cn if language == "Chinese" else en.lower() for metric, _, cn, en in STAGES if metric in metrics]
+    labels = [cn if language == "Chinese" else en if en == "REM" else en.lower() for metric, _, cn, en in STAGES if metric in metrics]
     metric = ((labels[0] + ("占比" if language == "Chinese" else " percentage")) if len(labels) == 1 else
               ("睡眠阶段占比" if language == "Chinese" else "sleep stage percentages"))
     period = record["period"]
-    days = period["start_date"] if period["start_date"] == period["end_date"] else f"{period['start_date']}–{period['end_date']}"
+    days = friendly_range(period["start_date"], period["end_date"], language)
     if language == "Chinese":
-        state = "没有可用的睡眠记录" if reason == "no_records" else "的睡眠记录被标记为不可用"
-        return f"{days}{state}，暂时无法计算{metric}。你可以选择已有记录的日期查看。"
-    state = f"No usable sleep record is available for {days}" if reason == "no_records" else f"The sleep record for {days} is marked unavailable"
-    return f"{state}, so I cannot calculate the {metric}. You can choose a date with an existing record."
+        state = "没有可用的睡眠记录" if reason == "no_records" else "的睡眠记录不能用"
+        return f"{days}{state}，所以{metric}暂时无法计算。可以换一个有记录的日期看看。"
+    state = f"There's no usable sleep record for {days}" if reason == "no_records" else f"The sleep record for {days} isn't usable"
+    return f"{state}, so I can't work out the {metric}. Try a date that has a record."
 
 
 def medical_boundary_reply(language, *, record=None):
@@ -305,14 +398,13 @@ def medical_boundary_reply(language, *, record=None):
     if len(rows) != 1 or not rows[0].get("sleep_valid") or type(rows[0].get("sleep_min")) is not int:
         return message("medical_boundary", language)
     row = rows[0]
-    hours, minutes = divmod(row["sleep_min"], 60)
+    length, day = sleep_length(row["sleep_min"], language), friendly_date(row["record_date"], language)
     if language == "Chinese":
-        return ("仅凭这晚的记录，我无法作出诊断或提供个人用药方案。"
-                f"{row['record_date']}记录的睡眠时长为{hours}小时{minutes}分钟；建议向医生或药师确认。"
-                "我可以帮你整理近期记录，方便沟通。")
-    return ("I cannot diagnose you or provide a personal medication plan from this night's record. "
-            f"Your recorded sleep on {row['record_date']} was {hours} hours {minutes} minutes; please consult a doctor or pharmacist. "
-            "I can help organize recent records for that conversation.")
+        return (f"光凭一晚的记录，我没办法下诊断，用药也得听医生或药师的。{day}这晚你睡了{length}，"
+                "看诊时可以提一下。需要的话，我帮你把最近的记录理一理。")
+    return (f"One night's record isn't enough for a diagnosis, and medication is for a doctor or pharmacist to decide. "
+            f"On the night ending {day} you slept {length}, which is worth mentioning to them. "
+            "I can help organize your recent records for that conversation.")
 
 
 def stage_question(plan):
@@ -356,13 +448,20 @@ def stage_values(plan, record, language):
     return values, sorted(missing), sorted(invalid)
 
 
-def stage_facts(values, language):
+def stage_facts(values, language, *, as_of=None):
     if not values:
         return ""
     if len(values) == 1:
         v = values[0]
-        return (f"{v['waking_date']}的记录中，{v['stage']}为{v['stage_minutes']:g}分钟，总睡眠时长为{v['sleep_minutes']:g}分钟，{v['stage']}占比约为{v['percentage']:.1f}%。" if language == "Chinese" else
-                f"Your recorded {v['stage'].lower()} percentage on {v['waking_date']} was {v['percentage']:.1f}% — {v['stage_minutes']:g} minutes out of {v['sleep_minutes']:g} minutes of sleep.")
+        if "–" in v["waking_date"]:  # A whole period, grouped by stage_display_values.
+            start, end = v["waking_date"].split("–")
+            span = friendly_range(start, end, language)
+            label = f"{span}加起来" if language == "Chinese" else f"Over {span}"
+        else:
+            label = night_label(v["waking_date"], language, as_of)
+        stage = v["stage"] if v["stage"] == "REM" and language == "Chinese" else "REM sleep" if v["stage"] == "REM" else v["stage"].lower()
+        return (f"{label}，{stage}{v['stage_minutes']:g}分钟，占总睡眠{v['sleep_minutes']:g}分钟的{v['percentage']:.1f}%。" if language == "Chinese" else
+                f"{label}, you got {v['stage_minutes']:g} minutes of {stage} out of {v['sleep_minutes']:g} minutes asleep, which is {v['percentage']:.1f}%.")
     lines = (["| 醒来日期 | 阶段 | 阶段时长 | 睡眠总时长 | 占比 |", "| --- | --- | --- | --- | --- |"] if language == "Chinese" else
              ["| Waking date | Stage | Stage minutes | Total sleep minutes | Percentage |", "| --- | --- | --- | --- | --- |"])
     lines.extend(f"| {v['waking_date']} | {v['stage']} | {v['stage_minutes']:g} | {v['sleep_minutes']:g} | {v['percentage']:.1f}% |" for v in values)
@@ -387,20 +486,21 @@ def stage_display_values(values, question):
 
 
 def data_gap_reply(reason, language, *, label="", fields=()):
+    """label is already in everyday form, such as 2026年11月20日."""
     zh = language == "Chinese"
     subject = (f"{label}的记录" if label else "这条记录") if zh else (f"The record for {label}" if label else "This record")
     if reason == "no_records":
-        return (f"{label}没有可用的睡眠记录，暂时无法计算所问指标。你可以换一天查看，或先看看已有的睡眠数据。" if zh else
-                f"No usable sleep records are available for {label}, so I cannot calculate the requested metric. Try another date or view the existing sleep data.")
+        return (f"{label}没有可用的睡眠记录，所以这次算不出来。可以换一天看看，或者先看看已有的记录。" if zh else
+                f"There are no usable sleep records for {label}, so I can't work that out. Try another date, or have a look at the records you do have.")
     if reason == "unavailable_record":
-        return (f"{label}的记录被标记为不可用，暂时无法计算所问指标。你可以换一天查看，或先看看已有的睡眠数据。" if zh else
-                f"The record for {label} is marked unavailable. Try another date or view the existing sleep data.")
+        return (f"{label}的记录不能用，所以这次算不出来。可以换一天看看，或者先看看已有的记录。" if zh else
+                f"The record for {label} isn't usable, so I can't work that out. Try another date, or have a look at the records you do have.")
     names = ("、" if zh else ", ").join(fields) or ("所需字段" if zh else "required fields")
     if reason == "missing_fields":
-        return (f"{subject}缺少{names}，暂时无法计算所问指标。你可以换一天查看，或先看看已有的睡眠数据。" if zh else
-                f"{subject} is missing {names}, so I cannot calculate the requested metric. Try another date or view the available data.")
-    return (f"这份记录的{names}无效，暂时无法计算所问指标；缺失或无效的数值没有当成零。你可以换一天查看已有的有效记录。" if zh else
-            f"The {names} in this record cannot be used for that calculation; missing or invalid values were not treated as zero. Try another date with valid data.")
+        return (f"{subject}缺少{names}，所以暂时无法计算你问的这一项。可以换一天看看。" if zh else
+                f"{subject} is missing {names}, so I can't work that out. Try another date.")
+    return (f"这份记录的{names}有问题，我就不拿它来算了，也没有把它当成零。可以换一天看看。" if zh else
+            f"Something's off with the {names} in this record, so I haven't used it, and I haven't counted it as zero either. Try another date.")
 
 
 def record_issue(record, raw, plan, language):
@@ -418,19 +518,19 @@ def record_issue(record, raw, plan, language):
                 return "data_missing", "missing_fields", text
             fields = {"invalid_sleep_minutes": ("总睡眠时长", "total sleep duration"),
                       "invalid_sleep_stages": ("睡眠阶段时长与总时长的一致性", "consistency of stage and total sleep minutes")}
-            label = fields.get(code, ("字段或数据一致性", "record fields or consistency"))[0 if language == "Chinese" else 1]
+            label = fields.get(code, ("数据", "data"))[0 if language == "Chinese" else 1]
             names = field_labels(error.get("invalid_fields", ()), language) or [label]
             return "data_missing", "invalid_fields", data_gap_reply("invalid_fields", language, fields=names)
         if code == "period_not_finished" and raw.get("as_of_date") and raw.get("period"):
             period = raw["period"]
             return "data_missing", "date_unavailable", unavailable_period_reply((period["start_date"], period["end_date"]), date.fromisoformat(raw["as_of_date"]), language)
         if status in {"invalid_input", "unsupported_period"}:
-            return "data_missing", "invalid_query", ("本次档案或日期范围不可用，尚未取得记录。请选择有效档案和已结束的单日或连续七天后重试。" if language == "Chinese" else
-                                                       "The requested profile or dates cannot be used. Choose a valid profile and a completed day or seven-day period, then retry.")
+            return "data_missing", "invalid_query", ("这个档案或日期范围我查不了，所以还没有拿到记录。可以选一天、连续七天或连续十四天再试试。" if language == "Chinese" else
+                                                       "I can't look up that profile or date range, so I don't have any records yet. Pick a single day, seven days or fourteen days and try again.")
         return "tool_failure", "record_read_failure", message("record_read_failure", language)
     if record:
         period = record["period"]
-        label = period["start_date"] if period["start_date"] == period["end_date"] else f"{period['start_date']}–{period['end_date']}"
+        label = friendly_range(period["start_date"], period["end_date"], language)
         if not record["current"]["valid_nights"]:
             rows = (record.get("daily_records") or {}).get("current") or []
             reason = "unavailable_record" if rows and all(r.get("record_state") == "unavailable_record" for r in rows) else "no_records"
@@ -441,8 +541,8 @@ def record_issue(record, raw, plan, language):
                 reason = "invalid_fields" if invalid else "missing_fields"
                 if invalid == ["总睡眠时长" if language == "Chinese" else "total sleep duration"] and any(
                         row.get("sleep_valid") and row.get("sleep_min") == 0 for row in (record.get("daily_records") or {}).get("current") or []):
-                    notice = ("记录的总睡眠时长为零，暂时无法计算阶段占比，这个零值需要核实。你可以换一天查看，或先看看其他已有睡眠数据。" if language == "Chinese" else
-                              "The recorded total sleep duration is zero, so it cannot be a stage-percentage denominator and needs checking. Try another date or view the other available sleep data.")
+                    notice = ("这晚记录的总睡眠时长是零，占比暂时无法计算。这个零不一定代表你整晚没睡，更像是需要核实的记录。可以换一天看看。" if language == "Chinese" else
+                              "The total sleep duration recorded for this night is zero, so there's nothing to take a percentage of. That doesn't prove you didn't sleep; the record needs checking. Try another date.")
                     return "data_missing", reason, notice
                 return "data_missing", reason, data_gap_reply(reason, language, label=label, fields=invalid or missing)
         required = {"sleep_onset": "sleep_onset", "wake_time": "wake_time", "awakenings": "night_awakenings",
@@ -484,6 +584,8 @@ def public_calculations(result):
         details.append(visible)
     if result.get("calculations"):
         details.append({"stage_percentages": result["calculations"]})
+    if result.get("own_night_comparison"):
+        details.append({"compared_with_own_nights": result["own_night_comparison"]})
     if result.get("medical_record_fact"):
         details.append({"verified_sleep_duration": result["medical_record_fact"]})
     return details

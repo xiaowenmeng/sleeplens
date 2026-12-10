@@ -32,7 +32,7 @@ FIELD_TERMS = {
     "light_sleep_min": r"浅睡|light(?: sleep)?",
     "rem_sleep_min": r"REM|快速眼动",
     "awake_min": r"(?:夜间|中途)?清醒|醒着|awake(?: time| duration| minutes)?",
-    "night_awakenings": r"夜醒|夜间醒来|中途醒|醒了|awakening(?:s| count)?|woke|wake up",
+    "night_awakenings": r"夜醒|夜间醒来|中途醒|(?<!清)醒了|awakening(?:s| count)?|woke|wake up",
     "sleep_onset": r"入睡|睡着|sleep onset|fell asleep",
     "wake_time": r"最终醒来|最后醒来|早上醒|醒来(?:时间|时刻)|wake(?:-up)? time|final wak",
     "coverage": r"覆盖率|coverage",
@@ -261,6 +261,28 @@ def product_definition_quantity(text, match, policy_references, *, evidence_text
             and bool(re.match(r"[”\"’']\s*(?:也)?只表示没有记录到", text[match.end():])))
 
 
+def _bounded_change(prefix, suffix, sentence_prefix, value, output):
+    """Check "only 不到1分钟 more than the previous week"; None if not that claim.
+
+    The stated bound must hold and be close, so a true but useless bound such
+    as "under 60 minutes" for a 1-minute change is still rejected.
+    """
+    bound = re.search(r"(?:不到|less than|under)\s*$", prefix, re.I)
+    if not bound:
+        return None
+    before = prefix[:bound.start()]
+    more = re.search(r"(?:多|增加)(?:了)?\s*$", before) or re.match(r"\s*(?:more|longer)\b", suffix, re.I)
+    fewer = re.search(r"(?:少|减少)(?:了)?\s*$", before) or re.match(r"\s*(?:less|shorter|fewer)\b", suffix, re.I)
+    if not (more or fewer) or not re.search(r"前周|前一周|前期|此前|上周|previous|preceding|last week|week before", sentence_prefix + suffix, re.I):
+        return None
+    delta = output.get("difference_min")
+    if output.get("comparison_state") != "available" or delta is None or _field(before, "minutes") not in {None, "sleep_min"}:
+        return False
+    if (more and delta <= 0) or (fewer and delta >= 0):
+        return False
+    return abs(delta) < value and (value <= 1 or abs(delta) >= .8 * value)
+
+
 def supports_measurement(text, match, output, health_evidence=""):
     """True/False for a record claim; None means a source/abstract quantity."""
     if not output or not output.get("current"):
@@ -276,6 +298,10 @@ def supports_measurement(text, match, output, health_evidence=""):
         return True
     prefix, suffix = _context(text, match.start(), match.end())
     sentence_prefix = re.split(r"[。！？\n]|(?<!\d)\.|\.(?!\d)", text[:match.start()])[-1]
+    if kind == "minutes":
+        bounded = _bounded_change(prefix, suffix, sentence_prefix, value, output)
+        if bounded is not None:
+            return bounded
     post_comparison = bool(re.match(r"\s*(?:more|less|shorter|longer)\b", suffix, re.I))
     comparative = post_comparison or bool(re.search(r"比|较|差|少|多|增|减|shorter|longer|less|more|difference|change|below|above", prefix, re.I))
     record_scope = re.search(r"前周|前一周|前期|此前|上周|本期|本周|previous|preceding|recorded", prefix + suffix, re.I)
@@ -361,7 +387,9 @@ def supports_measurement(text, match, output, health_evidence=""):
     if dated and not rows:
         return False
     valid = [row for row in rows if row.get("sleep_valid")]
-    mean = not dated and bool(re.search(r"平均|均值|average|mean", prefix, re.I))
+    # "about 7 hours 18 minutes a night" is a mean even without that word.
+    mean = not dated and bool(re.search(r"平均|均值|average|mean", prefix, re.I)
+                              or (len(rows) > 1 and re.match(r"\s*(?:of (?:deep |light |REM )?sleep\s+)?(?:a|per|each) night\b", suffix, re.I)))
     if (not mean and re.search(r"平均|均值|average|mean", sentence_prefix, re.I)
             and not dated
             and not re.search(r"这晚|当晚|那晚|最短|最长|最少|最多|this night|shortest|longest", prefix, re.I)):

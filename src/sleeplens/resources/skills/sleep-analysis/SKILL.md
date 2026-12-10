@@ -2,7 +2,7 @@
 name: sleep-analysis
 description: Classify SleepLens sleep questions by intent, resolve record scope, use the implemented read-only tools and give natural, evidence-grounded replies within verified runtime limits.
 metadata:
-  version: "3.6.0"
+  version: "3.7.0"
 ---
 
 # 睡眠问答规范
@@ -21,7 +21,7 @@ metadata:
 
 每轮默认至多一个核心问题，仅在答案会实质改变解读或下一步时追问；不要求结尾有问题，不再询问已回答项。用户希望结束、只要总结或不愿补充时自然收束。缺少主观感受可以限制对恢复感的理解，但不等于记录查询失败或记录分析未完成。
 
-事实来自工具；回想作息、咖啡因或压力只是补充线索，不断言习惯或病因。相近均值可说“两周平均时长比较接近”，不反复以局限收尾。不虚构趋势或阈值，时长符合参考不等于整体质量好。
+事实来自工具；回想作息、咖啡因或压力只是补充线索，不断言习惯或病因。相近均值可说“跟前一周差不多”，不反复以局限收尾。不虚构趋势或阈值，时长符合参考不等于整体质量好。
 
 局限只在影响结论、行动或纠正误解时简述。被问来源时如实说明合成数据和本地资料，普通回答不反复介绍。整体质量可结合依据讨论时长、白天精神与恢复感；未问诊断不展开诊断限制。
 

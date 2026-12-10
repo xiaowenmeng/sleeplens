@@ -11,7 +11,7 @@ from sleeplens.knowledge import load_knowledge
 
 COPY = {
     "中文": {
-        "intro": "SleepLens 是面向成年用户的睡眠记录分析助手，帮助你查询记录、理解指标，并比较近期记录的变化。它结合睡眠知识资料与查询、计算工具，减少翻找记录和手动计算的负担。",
+        "intro": "SleepLens 帮成年人看懂自己的睡眠记录。想知道昨晚睡得怎么样、这周跟上周比有什么变化，或者某个数字是什么意思，直接问就好，查记录和计算都交给它。",
         "demo": "当前版本使用合成数据进行课程演示，档案不对应真实个人。",
         "examples": "可以这样提问", "prepare_hint": "点击示例仅填入问题；确认后发送才会开始问答。可从左上角展开侧栏，选择档案与日期。",
         "data": "数据详情", "about": "关于 SleepLens / 使用说明", "classroom": "课堂测试示例",
@@ -26,14 +26,14 @@ COPY = {
         "date_lists": "缺失日期与记录完整性", "missing": "范围内没有记录的日期", "unavailable": "已存在但标记不可用的日期",
         "incomplete": "有效记录中详细字段不完整的日期", "duplicates": "重复日期", "none": "无",
         "source_counts": "源文件共{rows}条记录、{unique}个唯一日期，覆盖{calendar}个日历日；其中{complete}晚详细字段齐全。",
-        "read_error": "睡眠数据暂时无法读取，概览和数据示例暂不可用。你仍可阅读使用说明或了解指标含义。",
+        "read_error": "睡眠数据这会儿读不出来，所以概览和示例暂时看不了。你可以先看看使用说明，或者问问某个指标是什么意思。",
         "duplicate_record": "睡眠数据中存在重复日期，暂时无法提供可靠概览。请更正数据后重试。",
         "incomplete_data": "睡眠数据存在不完整字段，暂时无法提供可靠概览。请更正数据后重试。",
         "invalid_data": "睡眠数据存在无效或不一致的记录，暂时无法提供可靠概览。请更正数据后重试。",
         "labels": {"duration": "查单晚睡眠时长", "deep": "计算深睡占比", "stages": "看完整阶段分布", "period": "看七天均值或变化", "knowledge": "深睡是什么意思？", "normality": "检查判断边界", "no_records": "无记录日期", "medical": "诊断边界", "outside": "范围外问题"},
     },
     "English": {
-        "intro": "SleepLens is an adult sleep-record assistant for looking up nights, understanding metrics and comparing recent records. It combines sleep information with data queries and calculations to reduce manual searching and arithmetic.",
+        "intro": "SleepLens helps adults make sense of their sleep records. Ask how you slept last night, how this week compares with the one before, or what a number means, and it looks things up and does the math for you.",
         "demo": "This course demonstration uses synthetic data. Profiles do not represent real people.",
         "examples": "Try a question", "prepare_hint": "An example only fills the input; review and send it to start a response. Open the sidebar at the top left to choose a profile and dates.",
         "data": "Data details", "about": "About SleepLens / How to use", "classroom": "Classroom test examples",
@@ -48,7 +48,7 @@ COPY = {
         "date_lists": "Missing dates and record completeness", "missing": "Dates with no record", "unavailable": "Existing records marked unavailable",
         "incomplete": "Valid records with incomplete detailed fields", "duplicates": "Duplicate dates", "none": "None",
         "source_counts": "The file has {rows} rows on {unique} unique dates across {calendar} calendar days; {complete} nights have complete detailed fields.",
-        "read_error": "Sleep data is temporarily unavailable, so the overview and record examples cannot be prepared. You can still read the guide or ask about metric meanings.",
+        "read_error": "I can't open the sleep data right now, so the overview and examples aren't available. You can still read the guide or ask what a metric means.",
         "duplicate_record": "Duplicate dates were found in the sleep data, so a reliable overview is unavailable. Please correct the data and retry.",
         "incomplete_data": "Some sleep-data fields are incomplete, so a reliable overview is unavailable. Please correct the data and retry.",
         "invalid_data": "Some sleep records are invalid or inconsistent, so a reliable overview is unavailable. Please correct the data and retry.",

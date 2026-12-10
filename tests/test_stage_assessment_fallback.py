@@ -69,7 +69,7 @@ def test_tonight_overrides_old_page_dates_without_a_model(question):
     assert result["query_plan"]["period"] == ("2026-12-27", "2026-12-27")
     assert result["status"] == "answered" and client.calls == 0
     assert not result["tool_events"] and not result.get("verified_record_facts")
-    assert "2026-12-27" in result["answer"]
+    assert "2026年12月27日" in result["answer"] or "December 27, 2026" in result["answer"]
     assert "2026-11-20" not in result["answer"] and "2026-11-26" not in result["answer"]
     assert result["reply_policy"]["reason"] == "date_unavailable"
     assert not result["citation_check"]["references"]
@@ -118,14 +118,14 @@ def test_blocked_stage_grading_preserves_actual_minutes_and_calculated_share():
 def test_blocked_general_question_gets_product_limit_and_next_step():
     result = ChatSession(Client(evidence(), BAD, BAD)).ask("深睡占比正常吗？")
     assert result["answer_validation"]["fallback"] == "stage_assessment"
-    assert "日期" in result["answer"] and "尚未取得" in result["answer"]
+    assert "哪一天" in result["answer"] and "还没有查到" in result["answer"]
     assert not result["citation_check"]["references"] and "67" not in result["answer"]
 
 
 def test_no_records_fallback_does_not_replace_the_requested_date():
     args = {**DAY, "start_date": "2026-12-22", "end_date": "2026-12-22"}
     result = ChatSession(Client(evidence(args), BAD, BAD)).ask("2026-12-22的深睡占比正常吗？", selected_query=WEEK)
-    assert "2026-12-22" in result["answer"] and "没有可用" in result["answer"]
+    assert "2026年12月22日" in result["answer"] and "没有可用" in result["answer"]
     assert not result["citation_check"]["references"] and "2026-11-20" not in result["answer"]
     assert "67" not in result["answer"]
 
@@ -134,7 +134,7 @@ def test_model_failure_still_explains_what_is_needed_without_claiming_no_records
     result = ChatSession(Client(ModelError("unavailable"))).ask("我的深睡占比正常吗？", selected_query=DAY)
     assert result["error"]["code"] == "model_error"
     assert result["answer_validation"]["fallback"] == "stage_assessment"
-    assert "重试" in result["answer"] and "没有可用睡眠记录" not in result["answer"]
+    assert "再试" in result["answer"] and "没有可用睡眠记录" not in result["answer"]
     assert result["record_availability"]["state"] == "not_queried"
     assert not result["citation_check"]["references"]
 

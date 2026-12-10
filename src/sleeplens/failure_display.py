@@ -5,14 +5,15 @@ from copy import deepcopy
 from datetime import date, timedelta
 import re
 
+from sleeplens import analysis
 from sleeplens.query_policy import requested_detail_metrics
-from sleeplens.presentation import render_facts
+from sleeplens.presentation import comparison_answer, render_facts
 from sleeplens.reply_policy import (
     message, policy_trace, record_issue, stage_facts, stage_question,
     stage_values, unavailable_period_reply, field_labels,
     stage_response_scope, stage_limitation, comparison_available,
     stage_record_gap,
-    stage_display_values,
+    stage_display_values, STAGES,
 )
 
 
@@ -66,13 +67,54 @@ def stage_assessment_reply(plan, language, *, record=None, lookup=None, selectio
         return unavailable_period_reply(period, today, language)
     issue = record_issue(record, lookup, plan, language)
     values = stage_values(plan, record, language)[0] if record else []
-    facts = stage_facts(values, language)
+    facts = stage_facts(values, language, as_of=(record or {}).get("as_of_date"))
     if issue:
         return "\n\n".join(part for part in (facts, issue[2]) if part)
     if not record and not plan.knowledge_only:
         return message("unqueried", language)
     limitation = stage_limitation(language, can_compare=bool(record and comparison_available(record)))
     return "\n\n".join(part for part in (facts, limitation) if part)
+
+
+MIN_OTHER_NIGHTS = 5
+
+
+def own_night_comparison(values, record, language):
+    """Place one night's stage share among the person's other recent nights.
+
+    "Is it normal?" has no supported general answer here, but "is it usual for
+    me?" does. This describes the person's own records, never a medical range.
+    Returns (sentence, calculation) or None when there is too little to compare.
+    """
+    if len(values) != 1 or "–" in values[0]["waking_date"]:
+        return None
+    night, available = values[0], record.get("available_period") or {}
+    try:
+        end = date.fromisoformat(available["end_date"])
+        window = analysis.analyze_sleep(record["profile_id"], (end - timedelta(days=13)).isoformat(), end.isoformat(), False,
+                                        today=date.fromisoformat(record["as_of_date"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if window.get("status") not in {"ok", "partial_data"}:
+        return None
+    field = next((key for metric, key, cn, en in STAGES if night["stage"] in {cn, en}), None)
+    rows = [row for row in window["daily_records"]["current"] if row["record_date"] != night["waking_date"]
+            and row.get("sleep_valid") and row.get(field) is not None and row.get("sleep_min")]
+    if field is None or len(rows) < MIN_OTHER_NIGHTS:
+        return None
+    others = sorted(row[field] / row["sleep_min"] * 100 for row in rows)
+    share = night["percentage"]
+    below = sum(other < share for other in others) / len(others)
+    position = "low" if below <= .2 else "high" if below >= .8 else "usual"
+    low, high, count = others[0], others[-1], len(others)
+    if language == "Chinese":
+        place = {"low": "这晚偏低", "high": "这晚偏高", "usual": "这晚跟平时差不多"}[position]
+        text = f"不过跟你自己比，{place}：最近另外{count}晚在{low:.1f}%到{high:.1f}%之间。"
+    else:
+        place = {"low": "this night is on the low side", "high": "this night is on the high side", "usual": "this is a fairly usual night"}[position]
+        text = f"Compared with your own nights, though, {place}: the other {count} recent ones ranged from {low:.1f}% to {high:.1f}%."
+    return text, {"stage": night["stage"], "other_nights": count, "lowest_percentage": round(low, 1),
+                  "highest_percentage": round(high, 1), "position": position}
 
 
 def overview_facts(output, plan, language):
@@ -88,11 +130,7 @@ def overview_facts(output, plan, language):
         mean = (f"{value:.1f}" + ("分钟" if zh else " min")) if value is not None else ("无记录" if zh else "Unavailable")
         lines.append(f"| {period['start_date']}–{period['end_date']} | {stats['valid_nights']}/{stats['expected_nights']} | {mean} |")
     if output.get("previous"):
-        delta = output.get("difference_min")
-        if output.get("comparison_state") == "available" and delta is not None:
-            lines.append(f"\n平均时长变化：{delta:+.1f}分钟。" if zh else f"\nMean duration change: {delta:+.1f} min.")
-        else:
-            lines.append("\n有效记录不足，暂不比较两周变化。" if zh else "\nToo few recorded nights to compare the weeks.")
+        lines.append("\n" + comparison_answer(output, language))
     details = [("sleep_onset", "mean_sleep_onset", "入睡时刻", "Sleep onset", "", ""),
                ("wake_time", "mean_wake_time", "最终醒来", "Final wake-up", "", ""),
                ("awakenings", "mean_night_awakenings", "夜醒次数", "Awakenings", "次", " / night"),
@@ -141,8 +179,8 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         stats = latest["current"]
         if stats["valid_nights"] == 0:
             availability.update(state="no_records", message=(
-                "所请求日期没有可用睡眠记录，无法完成这部分记录解读。" if zh else
-                "No usable sleep records are available for the requested dates."))
+                "这些日期没有可用的睡眠记录，所以这部分没法解读。" if zh else
+                "No usable sleep records are available for these dates."))
         elif any(s.get("detail_nights", 0) < s["valid_nights"]
                  for s in (latest["current"], latest.get("previous")) if s):
             order = ("sleep_onset", "wake_time", "night_awakenings", "awake_min", "deep_sleep_min", "light_sleep_min", "rem_sleep_min")
@@ -150,13 +188,13 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                        for rows in (latest.get("daily_records") or {}).values() for row in rows or [])]
             labels = ("、" if zh else ", ").join(field_labels(missing, language)) or ("详细指标" if zh else "detailed metrics")
             availability.update(state="missing_details", message=(
-                f"部分记录缺少{labels}；解读仅使用已有字段。" if zh else
-                f"Some records lack {labels}; interpretation uses the available fields."))
+                f"有些记录缺少{labels}，下面只用了已有的部分。" if zh else
+                f"Some records are missing {labels}; this answer uses what's there."))
         elif any(s["valid_nights"] < s["expected_nights"]
                  for s in (latest["current"], latest.get("previous")) if s):
             availability.update(state="partial_records", message=(
-                "所请求日期中有记录缺失，解读仅覆盖已有记录。" if zh else
-                "Some requested dates have no records; interpretation covers the available records only."))
+                "有几晚没有记录，下面只说有记录的晚上。" if zh else
+                "A few nights have no record, so this only covers the ones that do."))
         else:
             availability["state"] = "available"
     result["record_availability"] = availability
@@ -169,7 +207,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         issue = record_issue(latest, raw if lookups else None, focused, language)
         values, _, _ = stage_values(focused, latest, language)
         values = stage_display_values(values, result["question"])
-        facts = stage_facts(values, language)
+        facts = stage_facts(values, language, as_of=latest.get("as_of_date"))
         if issue:
             notice = issue[2]
             if issue[1] in {"no_records", "unavailable_record"}:
@@ -177,7 +215,12 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             tail = notice
             category, reason = issue[:2]
         else:
-            tail = stage_limitation(language, can_compare=comparison_available(latest)) if scope.intent == "assessment" else ""
+            personal = own_night_comparison(values, latest, language) if scope.intent == "assessment" else None
+            tail = ("" if scope.intent != "assessment" else
+                    message("stage_limit", language) + ("" if zh else " ") + personal[0] if personal else
+                    stage_limitation(language, can_compare=comparison_available(latest)))
+            if personal:
+                result["own_night_comparison"] = personal[1]
             category, reason = ("knowledge_insufficient", "stage_normality") if tail else ("record_answer", "stage_lookup")
         base = ((facts + (" " if not zh else "") + tail) if facts and tail and "|" not in facts else
                 "\n\n".join(part for part in (facts, tail) if part))
@@ -193,7 +236,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                 and (latest.get("previous") or {}).get("valid_nights")):
             previous_values = stage_values(focused, {"daily_records": {"current": latest["daily_records"]["previous"]}}, language)[0]
             if previous_values:
-                result["verified_record_facts"] = ("此前七天已核实的记录：\n\n" if zh else "Verified records for the preceding seven days:\n\n") + stage_facts(previous_values, language)
+                result["verified_record_facts"] = ("前一周是有记录的：\n\n" if zh else "The week before does have records:\n\n") + stage_facts(previous_values, language)
                 result["calculations"] += previous_values
         result["answer_validation"]["fallback"] = "stage_assessment" if scope.intent == "assessment" else "stage_lookup"
         result["reply_policy"] = policy_trace(category, reason, partial=bool(tail and values))
@@ -230,7 +273,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         prior_facts = (stage_facts(stage_values(prior_plan, prior, language)[0], language) if stage_question(plan) else
                        render_facts(prior, prior_plan, language))
         if prior_facts:
-            result["verified_record_facts"] = ("此前七天已核实的记录：\n\n" if zh else "Verified records for the preceding seven days:\n\n") + prior_facts
+            result["verified_record_facts"] = ("前一周是有记录的：\n\n" if zh else "The week before does have records:\n\n") + prior_facts
     if stage_question(plan) and (failed or partial or issue):
         reply = stage_assessment_reply(plan, language, record=latest, lookup=raw if lookups else None,
                                        selection=selection, today=today)
