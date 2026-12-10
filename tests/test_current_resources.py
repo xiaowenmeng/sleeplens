@@ -65,3 +65,23 @@ def test_check_cli_rejects_overwriting_an_existing_result_directory(tmp_path, mo
         runpy.run_path(str(ROOT / "scripts/check_current.py"), run_name="__main__")
     assert exc.value.code == 2
     assert json.loads(sentinel.read_text(encoding="utf-8")) == {"unchanged": True}
+
+
+def test_model_instructions_describe_the_implemented_date_ranges():
+    # These documents once kept saying "1 or 7 days, ending before today" after
+    # the code allowed last night and 14 days, so the model was told otherwise.
+    from datetime import date, timedelta
+    from sleeplens.analysis import SUPPORTED_NIGHTS, analyze_sleep
+
+    root = files("sleeplens").joinpath("resources")
+    skill = root.joinpath("skills/sleep-analysis/SKILL.md").read_text(encoding="utf-8")
+    patterns = root.joinpath("skills/sleep-analysis/references/response_patterns.md").read_text(encoding="utf-8")
+    rules = root.joinpath("knowledge/B2.md").read_text(encoding="utf-8")
+    assert SUPPORTED_NIGHTS == (1, 7, 14)
+    assert "连续七天或十四天" in skill and "1、7 或 14" in patterns and "exactly fourteen" in rules
+    for text in (skill, patterns):
+        assert "早于 Europe/Berlin 当地今天" not in text and "必须早于当地今天" not in text
+    today = date(2026, 11, 26)
+    for nights in SUPPORTED_NIGHTS:
+        start = today - timedelta(days=nights - 1)
+        assert analyze_sleep("P01", start.isoformat(), today.isoformat(), False, today=today)["status"] == "ok"
