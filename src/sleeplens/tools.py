@@ -3,6 +3,7 @@
 import json
 
 from sleeplens.analysis import analyze_sleep
+from sleeplens.data import KNOWN_PROFILES
 from sleeplens.knowledge import search_sleep_knowledge
 
 
@@ -21,7 +22,7 @@ ANALYZE_TOOL_SCHEMA = {
     "function": {
         "name": ANALYZE_TOOL_NAME,
         "description": (
-            "Read sleep records for P01, P02 or P03 and calculate statistics "
+            "Read sleep records for P01, P02, P03, or ME (the user's own entries, when they have any) and calculate statistics "
             "for one completed waking date (start_date=end_date, compare_previous=false), a completed seven-day period, or a 14-day period "
             "(compare_previous=false; to compare its two weeks, request its later seven days with compare_previous=true). "
             "Explicit user dates override page defaults; never expand a single date into a week. A seven-day period can optionally compare "
@@ -30,7 +31,7 @@ ANALYZE_TOOL_SCHEMA = {
             "period has at least four valid nights (product rule, not medical advice). "
             "Available dates: the 14 waking dates ending today, including today's waking date "
             "(last night's sleep); the runtime facts give the exact range. Other dates up to today "
-            "are accepted but may return no data. Read-only."
+            "are accepted but may return no data. ME covers only the dates the user filled in, and may lack sleep stages. Read-only."
             " Returns sleep-onset and wake-up timestamps, night awakening counts, awake minutes, "
             "and deep/light/REM minutes with weekly means and detail_nights coverage. "
             "Also returns profile_age in years from the validated selected profile; do not assume it is unknown when supplied. "
@@ -41,7 +42,7 @@ ANALYZE_TOOL_SCHEMA = {
         "parameters": {
             "type": "object",
             "properties": {
-                "profile_id": {"type": "string", "enum": ["P01", "P02", "P03"]},
+                "profile_id": {"type": "string", "enum": list(KNOWN_PROFILES)},
                 "start_date": {"type": "string", "description": "Inclusive waking date, YYYY-MM-DD."},
                 "end_date": {"type": "string", "description": "Inclusive waking date: equal to start_date for one day, start_date plus six days for a week, or plus thirteen days for two weeks."},
                 "compare_previous": {"type": "boolean", "description": "False for a single date or 14 days; for a week, whether to compare the preceding seven days."},

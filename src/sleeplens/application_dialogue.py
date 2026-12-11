@@ -3,10 +3,27 @@ import re
 import unicodedata
 
 
+# Adding or changing a record happens on the page, not in the chat. A wish to
+# change a habit ("change my sleep schedule") is a health question instead.
+_EDITS_EN = r"(?:add|enter|log|input|fill in|fill out|type in|upload|import|edit|change|update|correct|modify|fix|delete|remove|save)"
+_RECORD_EN = r"(?:(?:sleep |own |my |the |a |last night's |new )*(?:records?|data|entry|entries|log|diary)|(?:my |a |another |last )(?:sleep\b(?! (?:schedule|habits?|routine|patterns?|position|quality|times?|duration|cycle|problems?|environment))|nights?(?:'s)?(?: sleep)?))\b"
+_RECORD_ENTRY = re.compile(
+    rf"\b(?:how|where|can|could|may)\b.{{0,20}}\b(?:i|you|we)\b.{{0,12}}\b{_EDITS_EN}\b(?! me\b).{{0,12}}\b{_RECORD_EN}|"
+    rf"^\W*(?:please |i want to |i'd like to |i need to |let me |help me )?{_EDITS_EN} (?:in )?(?:my |the |a |this |that |p0[123]'s )?{_RECORD_EN}|"
+    rf"\b(?:how|where)\b.{{0,20}}\b(?:i|you)\b.{{0,12}}\brecord my (?:own )?sleep\b|^\W*(?:please )?record my (?:own )?sleep\b|"
+    r"\bi slept\b.{0,60}\b(?:save|record|log|add|enter) (?:it|that|this)\b|"
+    r"(?:怎么|怎样|如何|哪里|哪儿|在哪|能不能|能否|可以|可不可以|能|帮我|请|我想|我要|想要).{0,10}?(?:填写|填|录入|输入|添加|新增|上传|导入|修改|更改|更正|改(?!善|进|变|用)|删除|删掉|删).{0,14}?(?:记录|数据|日记)|"
+    r"(?:怎么|如何|在哪|哪里|想|要|帮我|可以|能).{0,4}(?:填写|填|录入|输入|补填|补录).{0,8}睡眠|"
+    r"(?:把|将).{0,14}(?:记录|数据|睡眠时长|入睡时间|醒来时间).{0,4}(?:改成|改为|改掉|修改|删除|删掉|删了)|(?:记录|数据).{0,6}(?:怎么|如何|在哪|哪里|能不能|可以).{0,4}(?:填|录入|输入|添加|上传|导入|修改|改(?!善|进|变)|删)|"
+    r"帮我(?:记录|记一下|记下|录入|添加).{0,8}(?:睡|昨晚)")
+
+
 def application_dialogue_kind(question):
     if not isinstance(question, str):
         return None
     text = unicodedata.normalize("NFKC", question).lower()
+    if len(text) <= 160 and _RECORD_ENTRY.search(text):
+        return "record_entry"
     compact = re.sub(r"[\W_]", "", text)
     prefix = r"(?:(?:你好|您好|嗨|哈喽|hi|hello))?(?:(?:请问|请|想问一下|我想知道|我想了解|告诉我))?"
     subject = r"(?:你|您|你们|这个助手|这个agent|sleeplens)"
@@ -111,6 +128,11 @@ def application_reply(kind, language):
                 "- Dig into a single night: how long you slept, when you fell asleep and woke up, how often you woke, and your deep, light and REM sleep.\n"
                 "- Talk through something that's bothering you about your sleep, using your records and reliable sources.\n\n"
                 "Shall we start with last night, or with how you've been sleeping lately?")
+    if kind == "record_entry":
+        return ("我在聊天里改不了记录，不过你可以自己填：点页面上方的“我的记录”，选好醒来的日期，填上几点睡着、几点醒来，保存就行。填错了也可以在那里改或删除。\n\n"
+                "存好以后直接问我，比如“我昨晚睡了多久？”，我会按你填的来回答。P01、P02、P03 是示例档案，只能看，不能改。" if zh else
+                "I can't change records from the chat, but you can fill them in yourself. Open **My records** at the top of the page, pick the date you woke up, enter when you fell asleep and woke up, and save. You can correct or delete a night there too.\n\n"
+                "Then just ask me, for example \"How long did I sleep last night?\", and I'll answer from what you entered. P01, P02 and P03 are sample profiles, so those are view-only.")
     if kind == "greeting":
         return "你好呀，我是 SleepLens。想看看昨晚的记录，还是聊聊最近睡得怎么样？" if zh else "Hi, I'm SleepLens. Want to look at last night, or talk about how you've been sleeping lately?"
     if kind == "thanks":

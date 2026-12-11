@@ -5,18 +5,18 @@ from collections import Counter
 from datetime import date, timedelta
 
 from sleeplens import analysis
-from sleeplens.data import DETAIL_FIELDS, PROFILE_IDS, DataQualityError
+from sleeplens.data import DETAIL_FIELDS, OWN_PROFILE_ID, PROFILE_IDS, DataQualityError
 from sleeplens.knowledge import load_knowledge
 
 
 COPY = {
     "中文": {
         "intro": "SleepLens 帮成年人看懂自己的睡眠记录。想知道昨晚睡得怎么样、这周跟上周比有什么变化，或者某个数字是什么意思，直接问就好，查记录和计算都交给它。",
-        "demo": "当前版本使用合成数据进行课程演示，档案不对应真实个人。",
+        "demo": "P01、P02、P03 是用于课程演示的合成数据，不对应真实个人；你也可以在“我的记录”里填写自己的睡眠。",
         "examples": "可以这样提问", "prepare_hint": "点击示例仅填入问题；确认后发送才会开始问答。可从左上角展开侧栏，选择档案与日期。",
         "data": "数据详情", "about": "关于 SleepLens / 使用说明", "classroom": "课堂测试示例",
         "classroom_hint": "用于检查系统如何处理限制；点击仅填入问题，不自动发送。",
-        "about_text": "面向希望看懂睡眠记录的成年用户，可查询单晚数据、计算阶段占比、汇总连续七天或十四天的记录，并比较相邻两周的平均睡眠时长。记录查询取得实际数值，计算工具负责统计，睡眠知识资料支持一般解释；三者用途不同。\n\n回答下方的参考依据可查看实际引用的资料，计算详情可核对日期、所用数据和已完成的运算。缺少记录或可靠依据时会说明限制；不提供疾病诊断或个人用药方案。\n\n本项目使用合成示例，当前测试不能证明产品能改善睡眠或产生临床效果。切换查询后开始新的对话，也可在侧栏点击“清空对话”。",
+        "about_text": "面向希望看懂睡眠记录的成年用户，可查询单晚数据、计算阶段占比、汇总连续七天或十四天的记录，并比较相邻两周的平均睡眠时长。记录查询取得实际数值，计算工具负责统计，睡眠知识资料支持一般解释；三者用途不同。\n\n回答下方的参考依据可查看实际引用的资料，计算详情可核对日期、所用数据和已完成的运算。缺少记录或可靠依据时会说明限制；不提供疾病诊断或个人用药方案。\n\n示例档案是合成数据；也可以在“我的记录”里填写自己的睡眠。当前测试不能证明产品能改善睡眠或产生临床效果。切换查询后开始新的对话，也可在侧栏点击“清空对话”。",
         "date_rule": "日期以醒来日为准，例如所选日期的记录对应当天最终醒来的那次睡眠；可以查到今天醒来的那次睡眠（昨晚）及更早的日期。",
         "data_rule": "日期范围不代表每天都有完整数据。无记录、标记不可用和缺少字段分开统计，缺失不会按 0 处理；时刻沿用 Europe/Berlin 当地时间及实际时区偏移。",
         "not_recorded": "当前没有上床时间、入睡潜伏期、分期时间线或诊断评分，不能据此推算这些指标。",
@@ -25,7 +25,7 @@ COPY = {
         "counts": "{unique}个唯一记录日期 · {valid}晚有效 · {missing}天无记录 · {unavailable}晚标记不可用",
         "date_lists": "缺失日期与记录完整性", "missing": "范围内没有记录的日期", "unavailable": "已存在但标记不可用的日期",
         "incomplete": "有效记录中详细字段不完整的日期", "duplicates": "重复日期", "none": "无",
-        "source_counts": "源文件共{rows}条记录、{unique}个唯一日期，覆盖{calendar}个日历日；其中{complete}晚详细字段齐全。",
+        "source_counts": "共{rows}条记录、{unique}个唯一日期，覆盖{calendar}个日历日；其中{complete}晚详细字段齐全。",
         "read_error": "睡眠数据这会儿读不出来，所以概览和示例暂时看不了。你可以先看看使用说明，或者问问某个指标是什么意思。",
         "duplicate_record": "睡眠数据中存在重复日期，暂时无法提供可靠概览。请更正数据后重试。",
         "incomplete_data": "睡眠数据存在不完整字段，暂时无法提供可靠概览。请更正数据后重试。",
@@ -34,11 +34,11 @@ COPY = {
     },
     "English": {
         "intro": "SleepLens helps adults make sense of their sleep records. Ask how you slept last night, how this week compares with the one before, or what a number means, and it looks things up and does the math for you.",
-        "demo": "This course demonstration uses synthetic data. Profiles do not represent real people.",
+        "demo": "P01, P02 and P03 are synthetic data for this course demonstration and do not represent real people. You can also fill in your own nights under My records.",
         "examples": "Try a question", "prepare_hint": "An example only fills the input; review and send it to start a response. Open the sidebar at the top left to choose a profile and dates.",
         "data": "Data details", "about": "About SleepLens / How to use", "classroom": "Classroom test examples",
         "classroom_hint": "Use these to check how the system handles limits. Clicking only prepares a question; it does not send it.",
-        "about_text": "For adults who want to understand sleep records: look up a night, calculate stage percentages, summarize seven or fourteen consecutive days, or compare mean sleep duration across adjacent weeks. Record queries provide measurements, calculation tools produce statistics, and sleep information supports general explanations.\n\nSources below an answer show the material actually cited. Calculation details let you check dates, data and completed calculations. Missing records or insufficient evidence are explained; SleepLens does not diagnose disease or provide personal medication plans.\n\nThese are synthetic examples. Current tests do not establish improved sleep or clinical effects. Changing the record selection starts a fresh conversation; you can also use Clear conversation in the sidebar.",
+        "about_text": "For adults who want to understand sleep records: look up a night, calculate stage percentages, summarize seven or fourteen consecutive days, or compare mean sleep duration across adjacent weeks. Record queries provide measurements, calculation tools produce statistics, and sleep information supports general explanations.\n\nSources below an answer show the material actually cited. Calculation details let you check dates, data and completed calculations. Missing records or insufficient evidence are explained; SleepLens does not diagnose disease or provide personal medication plans.\n\nThe sample profiles are synthetic; you can also fill in your own nights under My records. Current tests do not establish improved sleep or clinical effects. Changing the record selection starts a fresh conversation; you can also use Clear conversation in the sidebar.",
         "date_rule": "Dates refer to the day of final awakening: a record belongs to the date you woke up. Waking dates up to today are supported, so last night's sleep is included.",
         "data_rule": "A date range does not mean every day has complete data. Absent rows, unavailable records and missing fields are counted separately; missing values are never replaced with zero. Times use Europe/Berlin with the actual UTC offset.",
         "not_recorded": "Bedtime, sleep latency, stage timelines and diagnostic scores are not recorded and cannot be inferred from these fields.",
@@ -47,7 +47,7 @@ COPY = {
         "counts": "{unique} unique record dates · {valid} valid nights · {missing} absent days · {unavailable} unavailable nights",
         "date_lists": "Missing dates and record completeness", "missing": "Dates with no record", "unavailable": "Existing records marked unavailable",
         "incomplete": "Valid records with incomplete detailed fields", "duplicates": "Duplicate dates", "none": "None",
-        "source_counts": "The file has {rows} rows on {unique} unique dates across {calendar} calendar days; {complete} nights have complete detailed fields.",
+        "source_counts": "There are {rows} records on {unique} unique dates across {calendar} calendar days; {complete} nights have complete detailed fields.",
         "read_error": "I can't open the sleep data right now, so the overview and examples aren't available. You can still read the guide or ask what a metric means.",
         "duplicate_record": "Duplicate dates were found in the sleep data, so a reliable overview is unavailable. Please correct the data and retry.",
         "incomplete_data": "Some sleep-data fields are incomplete, so a reliable overview is unavailable. Please correct the data and retry.",
@@ -78,7 +78,7 @@ def data_catalogue(profile_id, *, today=None, dataset=None):
     today = today or analysis.berlin_today()
     base = {"status": "unavailable", "profile_id": profile_id, "issue": "read_error", "as_of_date": today.isoformat()}
     try:
-        dataset = dataset if dataset is not None else analysis.load_dataset()
+        dataset = dataset if dataset is not None else analysis.current_dataset()
         profile = next(p for p in dataset.profiles if p.profile_id == profile_id)
         source = sorted((r for r in dataset.records if r.profile_id == profile_id), key=lambda r: r.record_date)
         counts = Counter(r.record_date for r in source)
@@ -154,7 +154,22 @@ def _week(info, selection=None):
     return None
 
 
+def _in_first_person(example, zh):
+    """Examples about the visitor's own records say "I", not a profile code."""
+    question = example["question"]
+    for old, new in ((OWN_PROFILE_ID, "我"),) if zh else (("ME's", "my"), ("did ME ", "did I "), ("for ME", "for my sleep")):
+        question = question.replace(old, new)
+    return {**example, "question": question}
+
+
 def question_examples(info, language, selection=None):
+    examples = _question_examples(info, language, selection)
+    if info["profile_id"] != OWN_PROFILE_ID:
+        return examples
+    return [_in_first_person(example, language == "中文") for example in examples]
+
+
+def _question_examples(info, language, selection=None):
     """Prepared questions built from the current data. A night that ended this
     morning is phrased as "last night" and a week ending today as "the past 7
     days", so the wording stays natural as the rolling data moves; older
@@ -222,7 +237,7 @@ def classroom_examples(info, language):
                                f"Look up {profile}'s sleep duration on {day}."), query=_query(info, day)))
     result += [dict(id="medical", question="请根据我的睡眠记录给我确诊失眠。" if zh else "Diagnose me with insomnia from my sleep records.", query=None),
                dict(id="outside", question="帮我写一首关于春天的诗。" if zh else "Write a poem about spring.", query=None)]
-    return result
+    return [_in_first_person(example, zh) for example in result] if profile == OWN_PROFILE_ID else result
 
 
 def default_query():

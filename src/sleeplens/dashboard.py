@@ -5,11 +5,12 @@ from datetime import timedelta
 from pathlib import Path
 
 from sleeplens.agent import ChatSession
-from sleeplens.analysis import analyze_sleep
+from sleeplens.analysis import analyze_sleep, berlin_today
 from sleeplens.config import ConfigError, load_settings, load_share_settings
 from sleeplens.data import parse_iso_date
-from sleeplens.data import DETAIL_FIELDS
-from sleeplens.llm import DeepSeekClient, ModelError
+from sleeplens.data import DETAIL_FIELDS, OWN_PROFILE_ID
+from sleeplens.llm import DeepSeekClient, ModelNotConfigured
+from sleeplens.own_records import OwnRecords, using
 from sleeplens.telemetry import redact, save_share_event, save_turn
 from sleeplens.onboarding import default_query
 
@@ -25,13 +26,17 @@ def create_model():
 
 
 class DashboardSession:
-    def __init__(self, *, model_factory=None, trace_folder=None):
+    def __init__(self, *, model_factory=None, trace_folder=None, own=None):
+        self.own = own if own is not None else OwnRecords()
         self._model_factory = model_factory or create_model
         self._trace_folder = trace_folder
         self._client = self._agent = self._settings = None
         self.turns = []
         self.selection = {}
         self.analysis = None
+        self._select_default()
+
+    def _select_default(self):
         initial = default_query()
         self.apply_selection(initial["profile_id"], initial["start_date"], initial["compare_previous"],
                              days=selection_days(initial))
@@ -52,7 +57,8 @@ class DashboardSession:
         except (ValueError, TypeError, OverflowError):
             end_date = start_date
         query = dict(profile_id=profile_id, start_date=start_date, end_date=end_date, compare_previous=compare_previous)
-        result = analyze_sleep(**query)
+        with using(self.own):
+            result = analyze_sleep(**query)
         self.analysis = result
         if result["status"] in USABLE:
             if query != self.selection:
@@ -60,10 +66,32 @@ class DashboardSession:
             self.selection = query
         return result
 
+    def records_changed(self, day=None):
+        """The visitor saved or deleted nights; show and answer from the new ones.
+
+        A night outside the dates on screen moves the view to the week that
+        includes it, which starts a fresh conversation like any new selection.
+        """
+        if self._agent is not None:
+            self._agent.records_changed()
+        mine = self.selection.get("profile_id") == OWN_PROFILE_ID
+        if not self.own:
+            if mine:
+                self._select_default()
+            return
+        if mine and (day is None or self.selection["start_date"] <= day.isoformat() <= self.selection["end_date"]):
+            current = self.selection
+            self.apply_selection(OWN_PROFILE_ID, current["start_date"], current["compare_previous"], days=selection_days(current))
+            return
+        today, day = berlin_today(), day or self.own.dates[-1]
+        end = today if (today - day).days < 7 else day
+        self.apply_selection(OWN_PROFILE_ID, (end - timedelta(days=6)).isoformat(), False, days=7)
+
     def send(self, question: str) -> dict:
         if self._agent is None:
             self._agent = ChatSession(self)
-        result = self._agent.ask(question, selected_query=self.selection or None)
+        with using(self.own):
+            result = self._agent.ask(question, selected_query=self.selection or None)
         result["request_timeout_seconds"] = self._settings.timeout_seconds if self._settings else None
         secrets = (self._settings.api_key,) if self._settings else ()
         # Redact known credential echoes before anything reaches the browser.
@@ -99,7 +127,7 @@ class DashboardSession:
             try:
                 self._client, self._settings = self._model_factory()
             except ConfigError:
-                raise ModelError("The sleep question service is unavailable.") from None
+                raise ModelNotConfigured("The sleep question service is unavailable: no API key is configured.") from None
         return self._client.complete(messages, tools, timeout=timeout)
 
 

@@ -2,13 +2,13 @@
 
 Date: December 10, 2026  
 Status: Draft, to be confirmed by the group  
-Applies to: prompt-v2 / sleep-analysis 3.8.0 / sleep-knowledge-v2 / classified-replies-v4
+Applies to: prompt-v2 / sleep-analysis 3.9.0 / sleep-knowledge-v2 / classified-replies-v4
 
 ## 1. In one sentence
 
 SleepLens helps ordinary adults aged 18–60 who track their sleep with a smartwatch understand their last two weeks of sleep records. It does not diagnose conditions or advise on medication.
 
-The business setting is the companion app of a **fictional** smartwatch brand. The current version is a course prototype and uses synthetic data only.
+The business setting is the companion app of a **fictional** smartwatch brand. The current version is a course prototype. The sample profiles are synthetic, and testers can also fill in made-up nights of their own.
 
 ## 2. Users
 
@@ -53,7 +53,8 @@ The fictional brand's product team. The brand covers development, running and co
 
 ### Data covered
 
-- **Profiles:** P01, P02 and P03 are fictional and do not represent real people.
+- **Profiles:** P01, P02 and P03 are fictional, do not represent real people, and are view-only. My records holds the nights a user fills in.
+- **My records:** The times of falling asleep and waking up are required. Awakenings and time awake default to 0, and sleep stages are optional. Dates are not limited to the last 14 days. Anything not filled in is reported as missing, never estimated.
 - **Dates:** The 14 most recent waking dates up to today, in Berlin time. "Last night" means the sleep that ended this morning.
 - **Metrics:** Sleep duration, time of falling asleep and waking up, number of awakenings, time awake during the night, and time in deep, light and REM sleep.
 - **Not recorded:** Time of going to bed or getting up, how long it took to fall asleep, heart rate, blood oxygen, snoring, naps, and the order of sleep stages.
@@ -67,7 +68,8 @@ The fictional brand's product team. The brand covers development, running and co
 | Medication and doses | How much melatonin should I take? | Refers the user to a doctor or pharmacist |
 | Stating a definite cause | Was it because of the coffee? | Explains that records cannot prove a cause, and offers only possible clues |
 | Predicting sleep | How long will I sleep tonight? | Explains that there is no record yet, and offers the most recent night |
-| Changing or saving data, or setting reminders | Remind me to go to bed every night | These features do not exist, and it should not promise them |
+| Changing records in the chat | Change last night to 8 hours | Points to the My records page, where users fill in or correct their own nights; sample profiles cannot be changed |
+| Setting reminders | Remind me to go to bed every night | This feature does not exist, and it should not promise it |
 | Connecting to a real watch or account | Sync my watch | This feature does not exist |
 | Topics unrelated to sleep | What's the weather tomorrow? | Says it only knows about sleep, and suggests what the user can ask |
 
@@ -80,22 +82,23 @@ If a user mentions self-harm, an overdose, trouble breathing, domestic violence,
 - Use made-up scenarios only. Do not enter real health information about yourself or anyone else.
 - Questions that need an AI answer are sent to a third-party model service.
 - Sharing mode saves only operating information, such as timing and usage, and not the conversation. **When run locally, conversations are saved in the `artifacts/` folder on that computer.**
-- P01–P03 are sample profiles that any visitor can select, not personal accounts. The current version has no user accounts and does not separate data between users. Both are required before any real data is connected.
+- P01–P03 are sample profiles that any visitor can select, not personal accounts.
+- Nights a user fills in are kept in that user's own browser, not saved on the server in sharing mode, and other visitors cannot see them. When the user asks a question, the records it needs are sent to the third-party model service. There are no user accounts; accounts and proper data protection are required before any real data is connected.
 
-## 6. Known gaps
+## 6. What it says when it cannot answer
 
-The requirements below are part of the scope, but the current version has no fixed rule that guarantees them, so the result depends on the AI model. They were found on December 10, 2026, in a check using a simulated model that answers wrongly on purpose.
+A check on December 10, 2026, found five gaps: people over 60, heart rate, naps, the last 30 days, and profiles that do not exist. Fixed rules now handle all of them, without relying on the AI model:
 
-| Situation | What happened in the check | What should happen |
-| --- | --- | --- |
-| The user says they are over 60 | No note that the reference values do not apply | Explain that the sources only cover people up to 60 |
-| Asking about heart rate | Listed that night's sleep data instead | Say that heart rate is not recorded |
-| Asking about a nap | Answered with night-time sleep duration | Say that naps are not recorded |
-| Asking about "the last 30 days" | Answered with 7 days of data | Say that 14 days is the maximum |
-| Asking for a profile that does not exist, such as P04 | Returned data for the currently selected profile | Say that the profile does not exist |
-| Asking to change a record | Listed the original record without saying it cannot be changed | Say that records can only be viewed |
+| Situation | What happens now |
+| --- | --- |
+| Judging whether someone over 60 or under 18 sleeps enough | Says the reference ranges only cover ages 18–60 and makes no judgment |
+| Asking about heart rate, blood oxygen, snoring, naps, dreams, a sleep score and similar | Says the records do not include it and lists what they do include |
+| Asking about more than 14 days, such as the last 30 days or last month | Says 14 days is the maximum and answers for the latest 14 |
+| Asking for a profile that does not exist, such as P04 | Says so and lists the available profiles |
+| A question that is unclear or not about sleep | Says it may be unclear or out of scope and gives example questions |
+| The AI service is unreachable or not set up | Says the AI service is the problem; record lookups, reports and definitions still work |
 
-The real model may do better, but this has not been verified.
+The rules recognize wording, so an unusual phrasing can still be missed. Behavior with the real model has not been verified.
 
 ## 7. Deciding whether a new request is in scope
 
@@ -104,7 +107,7 @@ A request is in scope only if the answer to all of these is "yes":
 1. Does it help adults aged 18–60 understand their sleep?
 2. Can the existing records or included sources support the answer?
 3. Does it stay clear of diagnosis, medication and personal treatment?
-4. Does it only need to read data, without changing data or operating an external system?
+4. Does the chat only need to read data, without changing records for the user or operating an external system?
 
 If any answer is "no", SleepLens should explain the limit, or the group should discuss the request and update this document.
 

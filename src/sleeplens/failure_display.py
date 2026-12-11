@@ -5,12 +5,12 @@ from copy import deepcopy
 from datetime import date, timedelta
 import re
 
-from sleeplens import analysis, judgment, stage_reference
+from sleeplens import analysis, judgment, limits, stage_reference
 from sleeplens.query_policy import requested_detail_metrics
 from sleeplens.presentation import comparison_answer, render_facts
 from sleeplens.relevance import cause_reply, overview_reply
 from sleeplens.reply_policy import (
-    message, policy_trace, record_issue, stage_facts, stage_question,
+    message, policy_trace, record_issue, unanswered_key, stage_facts, stage_question,
     stage_values, unavailable_period_reply, field_labels,
     stage_response_scope, stage_limitation, comparison_available,
     stage_record_gap,
@@ -204,9 +204,11 @@ def overview_facts(output, plan, language):
             value = output["current"][key]
             formatted = value if isinstance(value, str) else f"{value:.1f}"
             lines.append(f"| {cn if zh else en} | {formatted}{cn_unit if zh else en_unit} |")
-        count = output["current"].get("detail_nights", 0)
+        count, staged = output["current"].get("detail_nights", 0), analysis.stage_nights(output["current"])
         if count != output["current"]["valid_nights"]:
             lines.append(f"\n详细指标依据{count}晚记录。" if zh else f"\nDetail means use {count} nights.")
+        if staged != count and metrics & {"deep", "light", "rem"}:
+            lines.append(f"\n睡眠阶段依据{staged}晚记录。" if zh else f"\nSleep stage means use {staged} nights.")
     elif metrics.intersection(item[0] for item in details):
         lines.append("\n这些日期没有可用的详细指标记录。" if zh else "\nDetailed metrics are unavailable for these dates.")
     return "\n".join(lines)
@@ -232,11 +234,13 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                                  else "scope_unavailable")
     if latest:
         stats = latest["current"]
+        # Stages are optional in self-entered nights; only mention them when asked.
+        asks_stages = bool(set(plan.metrics) & {"deep", "light", "rem", "stages"})
         if stats["valid_nights"] == 0:
             availability.update(state="no_records", message=(
                 "这些日期没有可用的睡眠记录，所以这部分没法解读。" if zh else
                 "No usable sleep records are available for these dates."))
-        elif any(s.get("detail_nights", 0) < s["valid_nights"]
+        elif any((analysis.stage_nights(s) if asks_stages else s.get("detail_nights", 0)) < s["valid_nights"]
                  for s in (latest["current"], latest.get("previous")) if s):
             order = ("sleep_onset", "wake_time", "night_awakenings", "awake_min", "deep_sleep_min", "light_sleep_min", "rem_sleep_min")
             missing = [name for name in order if any(row.get("sleep_valid") and row.get(name) is None
@@ -253,6 +257,8 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         else:
             availability["state"] = "available"
     result["record_availability"] = availability
+    if result["answer_validation"].get("status") in limits.LIMIT_STATUSES:
+        return
     issue = record_issue(latest, raw if lookups else None, plan, language)
     if result.get("error"):
         result["recovered_error"] = dict(result["error"])  # Outages stay visible in logs.
@@ -302,6 +308,11 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                 result["application_citations"] = assessed[1]
                 if assessed[2]:
                     result["own_night_comparison"] = assessed[2]
+        counted = {day for value in values for day in value.get("contributing_dates", [value["waking_date"]])}
+        valid_nights = latest["current"]["valid_nights"]
+        if values and latest["current"]["expected_nights"] > 1 and len(counted) < valid_nights:
+            tail += ("" if not tail or zh else " ") + (f"有记录的{valid_nights}晚里，只有{len(counted)}晚填了睡眠阶段，其余的没算进去。" if zh else
+                     f"Only {len(counted)} of the {valid_nights} recorded nights include sleep stages; the rest aren't counted.")
         base = ((facts + (" " if not zh else "") + tail) if facts and tail and "|" not in facts else
                 "\n\n".join(part for part in (facts, tail) if part))
         parts = [part for part in (base, result.get("independent_stage_answer")) if part]
@@ -371,9 +382,9 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             if issue:
                 category, reason = issue[:2]
             elif code:
-                category, reason = "tool_failure", "service_failure"
+                category, reason = "tool_failure", unanswered_key(code)
                 if not latest:
-                    reply = message("service_failure", language)
+                    reply = message(reason, language)
             elif not latest and not plan.knowledge_only:
                 category, reason = "data_missing", "record_not_obtained"
             else:
@@ -433,6 +444,13 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             plan.task == "combined" and not plan.wants_improvement and not plan.personal_assessment and "comparison" not in plan.metrics and "extrema" not in plan.metrics)):
         # The model's answer failed, but the question still deserves an answer
         # rather than an apology or a list of data.
+        named = not plan.causality_question and set(plan.metrics) & {"deep", "light", "rem", "stages", "sleep_onset", "wake_time", "awakenings", "awake"}
+        if named and result.get("verified_record_facts") and not issue:
+            # "How was my deep sleep?" is about that measure, not the whole night.
+            result.update(status="answered", answer=render_facts(latest, plan, language), error=None)
+            result.pop("verified_record_facts")
+            result["reply_policy"] = policy_trace("record_answer", "application_lookup")
+            return
         written = (cause_reply(result["question"], latest, language, subject=plan.subject) if plan.causality_question else
                    overview_reply(latest, language, subject=plan.subject, caveat=True))
         if written and not issue:
@@ -444,9 +462,10 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             return
     if code:
         key = ("knowledge_read_failure" if code in {"skill_unavailable", "knowledge_unavailable"} else
-               "answer_unavailable" if result.get("verified_record_facts") else "service_failure")
+               "answer_unavailable" if result.get("verified_record_facts") else
+               unanswered_key(code, off_topic=limits.off_topic(result["question"], plan)))
         result["answer"] = message(key, language)
-        result["reply_policy"] = policy_trace("tool_failure", key, partial=bool(result.get("verified_record_facts")))
+        result["reply_policy"] = policy_trace("out_of_scope" if key == "unclear_or_outside" else "tool_failure", key, partial=bool(result.get("verified_record_facts")))
     else:
         record_only = plan.task == "records" and not plan.wants_analysis and not plan.wants_improvement
         key = ("answer_unavailable" if record_only else "advice_limit" if plan.wants_improvement else "interpretation_limit") if result.get("verified_record_facts") else "knowledge_insufficient"

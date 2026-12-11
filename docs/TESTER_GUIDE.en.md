@@ -1,14 +1,18 @@
 # SleepLens: Quick Guide for Testers
 
-**SleepLens answers questions about sleep records in plain language.** It is designed for adults aged 18–60 who track their sleep with a smartwatch and want to know what the numbers mean. This is a course prototype, and all the sleep records are made up.
+**SleepLens answers questions about sleep records in plain language.** It is designed for adults aged 18–60 who track their sleep with a smartwatch and want to know what the numbers mean. This is a course prototype, and the sample profiles are made up.
 
 ## How to use it
 
 1. **Choose a language** at the top: English or 中文.
-2. **Choose a profile** (P01, P02 or P03) **and dates** in the sidebar: one night, 7 days or 14 days. Then click **View records**.
+2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01, P02 or P03).
 3. **Type a question** in the chat box. Follow-up questions work too.
 
-Changing the profile or dates starts a new conversation.
+To change the profile or dates (one night, 7 days or 14 days), open the sidebar at the top left and click **View records**. This starts a new conversation.
+
+### Filling in your own nights
+
+Open **My records**, pick the date you woke up, and enter when you fell asleep and woke up. The rest is optional. Save, then ask: "I" and "my" now mean your entries. They are kept in your browser only, so another device won't show them.
 
 ## How it works
 
@@ -23,6 +27,7 @@ The app finds the matching records, an AI model writes the answer, and the app c
 | Understand a value | Was my deep sleep normal last night? |
 | Get general advice | How can I keep a more regular sleep schedule? |
 | Follow up | Which night was that? |
+| Use your own nights | Change a night in My records, then ask again: does the answer change too? |
 
 Also try unusual wording, switching language mid-conversation, and questions it should refuse.
 
@@ -35,12 +40,12 @@ Also try unusual wording, switching language mid-conversation, and questions it 
 
 ## Good to know
 
-- Records cover only the last 14 days. "Last night" means the sleep that ended this morning.
-- Some nights have no data. This is intentional.
+- Sample profiles cover only the last 14 days. "Last night" means the sleep that ended this morning.
+- P02 has nights with no data. This is intentional.
 - **Do not enter real health or personal information.** Questions may be sent to a third-party AI service.
 - SleepLens is not a medical or emergency service.
-
-**Known issues, no need to report:** it may not say clearly that it has no data on heart rate or naps, that 14 days is the limit, that a profile does not exist, that records cannot be changed, or that its reference values do not apply to people over 60.
+- It can look at up to 14 days at a time, and it has no data on heart rate, snoring or naps. It should tell you so if you ask.
+- To see where an answer came from, open **Calculation & tool details** under it.
 
 ## What to report
 

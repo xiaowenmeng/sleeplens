@@ -23,6 +23,10 @@ class ModelError(RuntimeError):
     """Safe public error: never display raw API bodies, headers or credentials."""
 
 
+class ModelNotConfigured(ModelError):
+    """No API key on this server, so every model answer will fail until one is set."""
+
+
 class DeepSeekClient:
     def __init__(self, settings: Settings):
         self.settings = settings

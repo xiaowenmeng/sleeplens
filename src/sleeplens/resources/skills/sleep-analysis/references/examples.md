@@ -141,7 +141,7 @@ English: On the night ending October 20, 2026, you got 84 minutes of deep sleep 
 助手：提醒我设不了，得麻烦你在手机闹钟或日历里设一个。
 
 用户：这是我手表同步的吗？
-助手：不是，这里用的是合成的示例记录，没有连你的手表。
+助手：不是，示例记录是合成的，没有连你的手表。你可以在“我的记录”里自己填。
 
 ## conversation
 
