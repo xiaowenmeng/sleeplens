@@ -42,7 +42,7 @@ macOS / Linux 使用 `.venv/bin/python -m streamlit run app.py`。下文命令�
 
 SleepLens 面向成年用户，提供记录查询、计算、近期比较及有资料支持的一般睡眠解释；不提供疾病诊断或个人用药方案，资料或记录不足时说明限制。合成档案不对应真实个人；现有测试未证明改善睡眠或临床效果。
 
-**English:** Choose a language at the top. Open the sidebar to choose a profile, which takes effect at once and decides who "I" means in your questions. There you can also choose one night, seven days or the full fourteen days, and the last waking date to include, then press View records. Asking about another person or night doesn't change this selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Each answer shows its thinking time (from sending the question to the finished answer) and token use. You can refer back to earlier answers ("who was that for?", "which of the two slept longer?"). Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
+**English:** Choose a language at the top. Open the sidebar to choose a profile, which takes effect at once and decides who "I" means in your questions. There you can also choose one night, seven days or the full fourteen days, and the last waking date to include, then press View records. Asking about another person or night doesn't change this selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Each answer shows its thinking time (from sending the question to the finished answer), token use and estimated cost. You can refer back to earlier answers ("who was that for?", "which of the two slept longer?"). Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
 
 界面与以下离线命令复用同一数据概览和示例逻辑；日期、唯一日期数、有效夜数及缺失日期均按当前工具实际读取的文件生成，避免独立维护一份过时的概览：
 
@@ -90,6 +90,10 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 ```
 
 不带 `--check` 可重新写入快照；修改生成参数后需要更新快照。固定回复回归测试显式加载原始回归数据，展示数据另有网页、工具与问答一致性测试。更新后的网页会重建当前对话以避免混用两份数据，保留已选档案和日期。
+
+### 费用 / Cost
+
+每条回答下方显示估算费用（人民币）。`pricing.py` 按实际使用的服务（DeepSeek 官网或 ChatAnywhere）、模型、输入、缓存输入和输出用量，以及是否处于高峰时段（中国时间周一至周五 9:00–12:00、14:00–18:00，价格翻倍）逐次计算。单价核对于 2026-12-11，来源写在文件开头；价格变动时需手动更新。未考虑中国法定节假日和充值优惠，免费 Key 也会显示按付费单价折算的金额，实际扣费以服务商账单为准。ChatAnywhere 目前的价格页没有列出 `deepseek-v4-flash`，用的是其 GitHub 说明中的价格，高峰价按两倍推算，缓存输入按原价计算，因此可能偏高。没有单价的模型显示“暂无数据”。
 
 ### 主动建议 / Coaching
 

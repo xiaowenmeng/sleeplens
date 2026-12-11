@@ -61,7 +61,7 @@ MONTHS = "January February March April May June July August September October No
 
 
 def usage_line(turn, language):
-    """How long an answer took and the tokens it used, or None when not shown."""
+    """How long an answer took, the tokens it used and their cost, or None when not shown."""
     if (turn.get("reply_policy") or {}).get("category") == "emergency" or turn.get("elapsed_seconds") is None:
         return None  # Nothing should compete with urgent help.
     zh = language == "Chinese"
@@ -78,7 +78,19 @@ def usage_line(turn, language):
         tokens = f"{total:,}（输入{sent:,}，输出{written:,}）" if zh else f"{total:,} ({sent:,} in, {written:,} out)"
         if len(known) < len(calls):  # A failed request may not report its usage.
             tokens = ("至少" if zh else "at least ") + tokens
-    return f"思考时间：{spent} · Token用量：{tokens}" if zh else f"Thinking time: {spent} · Tokens: {tokens}"
+    priced = [call["cost_cny"] for call in calls if call.get("cost_cny") is not None]
+    if not calls:
+        cost = "0元" if zh else "CNY 0"
+    elif not priced:
+        cost = "暂无数据" if zh else "not available"
+    else:
+        total = sum(priced)
+        amount = "0.0001" if total < .0001 else f"{total:.4f}"
+        about = (("至少" if zh else "at least ") if len(priced) < len(calls) else
+                 ("不到" if zh else "under ") if total < .0001 else "约" if zh else "about ")
+        cost = f"{about}{amount}元" if zh else f"{about}CNY {amount}"
+    return (f"思考时间：{spent} · Token用量：{tokens} · 费用：{cost}" if zh else
+            f"Thinking time: {spent} · Tokens: {tokens} · Cost: {cost}")
 
 
 def friendly_date(value, language):

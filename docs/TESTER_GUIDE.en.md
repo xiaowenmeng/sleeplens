@@ -20,7 +20,7 @@ Under **About you** you can add an age, weight and how often you exercise. Pleas
 
 ## How it works
 
-The app finds the matching records, an AI model writes the answer, and the app checks it against the records and sources before showing it. Some simple answers come straight from the app, without the AI model. The line under each answer shows how long it took and how many tokens (units of AI usage) it used.
+The app finds the matching records, an AI model writes the answer, and the app checks it against the records and sources before showing it. Some simple answers come straight from the app, without the AI model. The line under each answer shows how long it took, how many tokens (units of AI usage) it used and roughly what that cost in Chinese yuan (CNY).
 
 ## What to try
 

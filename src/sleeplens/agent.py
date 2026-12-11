@@ -35,6 +35,7 @@ from sleeplens.product_rules import explain_blank_and_valid_zero, explain_produc
 from sleeplens.record_grounding import normalize_record_format
 from sleeplens.query_policy import QueryPlan, names_own_records, explain_unavailable_measurement, plan_query, search_query
 from sleeplens.presentation import render_facts
+from sleeplens.pricing import cost_cny
 from sleeplens.sleep_report import only_report, report_reply
 from sleeplens.relevance import mistaken_premise, premise_sentence, relevance_problem
 from sleeplens.response_planning import build_response_plan, planned_tools, refine_query_plan, unpack_arguments
@@ -903,7 +904,8 @@ class ChatSession:
                     message = ChatCompletionMessage(role="assistant", tool_calls=prepared)
                 else:
                     call_record = {"status": "started", "model": None, "prompt_tokens": None,
-                                   "completion_tokens": None, "total_tokens": None}
+                                   "completion_tokens": None, "total_tokens": None, "cost_cny": None}
+                    sent_at = datetime.now(timezone.utc)
                     result["model_calls"].append(call_record)
                     try:
                         response = self.client.complete(messages, tools, timeout=remaining)
@@ -917,7 +919,8 @@ class ChatSession:
                     call_record.update(status="completed", model=response.model,
                                        prompt_tokens=usage.prompt_tokens if usage else None,
                                        completion_tokens=usage.completion_tokens if usage else None,
-                                       total_tokens=usage.total_tokens if usage else None)
+                                       total_tokens=usage.total_tokens if usage else None,
+                                       cost_cny=cost_cny(getattr(self.client, "settings", None), usage, sent_at))
                     if time.monotonic() - started >= 60:
                         return fail("turn_timeout", "本轮已达到60秒时限，迟到结果不再用于回答。")
                     if not response.choices:
