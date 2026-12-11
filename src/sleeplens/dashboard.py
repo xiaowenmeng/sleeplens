@@ -177,6 +177,11 @@ class DashboardSession:
                 self.answered_offer = (self.answered_offer[0], self.answered_offer[1] - 1) if self.answered_offer[1] > 0 else None
         return result
 
+    @property
+    def settings(self):
+        """The model service in use, or None before the first request."""
+        return self._settings
+
     def complete(self, messages, tools, timeout):
         """Initialize the model only when the agent actually needs generation."""
         if self._client is None:

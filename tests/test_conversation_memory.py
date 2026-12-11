@@ -185,11 +185,14 @@ def test_a_failed_reply_is_not_repeated_as_an_answer(chat):
 
 
 def test_usage_line():
-    call = {"total_tokens": 1200, "prompt_tokens": 1000, "completion_tokens": 200}
+    call = {"total_tokens": 1200, "prompt_tokens": 1000, "completion_tokens": 200, "cost_cny": .00192}
     missing = {"total_tokens": None, "prompt_tokens": None, "completion_tokens": None}
-    assert usage_line({"elapsed_seconds": 4.21, "model_calls": [call, call]}, "English") == "Thinking time: 4.2 s · Tokens: 2,400 (2,000 in, 400 out)"
-    assert usage_line({"elapsed_seconds": 4.21, "model_calls": [call]}, "Chinese") == "思考时间：4.2秒 · Token用量：1,200（输入1,000，输出200）"
+    assert usage_line({"elapsed_seconds": 4.21, "model_calls": [call, call]}, "English") == "Thinking time: 4.2 s · Tokens: 2,400 (2,000 in, 400 out) · Cost: about CNY 0.0038"
+    assert usage_line({"elapsed_seconds": 4.21, "model_calls": [call]}, "Chinese") == "思考时间：4.2秒 · Token用量：1,200（输入1,000，输出200） · 费用：约0.0019元"
     assert "at least 1,200" in usage_line({"elapsed_seconds": 2, "model_calls": [call, missing]}, "English")
+    assert "Cost: at least CNY 0.0019" in usage_line({"elapsed_seconds": 2, "model_calls": [call, missing]}, "English")
+    assert "Cost: not available" in usage_line({"elapsed_seconds": 2, "model_calls": [missing]}, "English")
+    assert "Cost: CNY 0" in usage_line({"elapsed_seconds": 2, "model_calls": []}, "English")
     assert "not reported" in usage_line({"elapsed_seconds": 2, "model_calls": [missing]}, "English")
     assert "no AI model call" in usage_line({"elapsed_seconds": 0.004, "model_calls": []}, "English")
     assert usage_line({"elapsed_seconds": 0, "model_calls": [], "reply_policy": {"category": "emergency"}}, "English") is None
