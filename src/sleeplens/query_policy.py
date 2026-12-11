@@ -26,7 +26,7 @@ def about_own_sleep(text):
     "Did I sleep well?" names no metric, date or record, but it can only be
     answered from the user's records.
     """
-    text = re.sub(r"\bp0[123](?:'s|’s)?\b|\btheir\b|\bthey\b", " my ", text) if re.search(r"p0[123]", text) else text
+    text = re.sub(r"\bp0[1-4](?:'s|’s)?\b|\btheir\b|\bthey\b", " my ", text) if re.search(r"p0[1-4]", text) else text
     zh_question = re.search(r"吗|呢|么|怎么|怎样|如何|为什么|多|几|哪|什么|要紧|[?？]", text)
     en_question = re.search(r"[?]|^\s*(?:how|why|what|when|which|did|do|does|am|is|was|were|are|have|has|should|tell me|show)\b", text)
     return bool(
@@ -43,7 +43,7 @@ def answer_subject(text, previous, followup):
     "Was P03's night short?" is about P03; "I'm P03, how did I sleep?" is not.
     A follow-up such as "and the REM?" keeps the previous subject.
     """
-    named = re.search(r"(?<![a-z0-9])p0[123](?![a-z0-9])", text)
+    named = re.search(r"(?<![a-z0-9])p0[1-4](?![a-z0-9])", text)
     if named:
         own = re.search(r"(?:我是|我就是|我的档案是|\bi am|\bi'm|\bmy profile is)\s*" + named.group(), text)
         return None if own else named.group().upper()
@@ -149,7 +149,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         resolved_scope = (previous.get("profile_id"), *(previous.get("resolved_period") or (None, None)))
         if selected_scope != prior_scope and selected_scope != resolved_scope:
             previous = {}
-    profile = re.search(r"(?<![a-z0-9])p0[123](?![a-z0-9])", text)
+    profile = re.search(r"(?<![a-z0-9])p0[1-4](?![a-z0-9])", text)
     if profile and previous.get("profile_id") and profile.group().upper() != previous["profile_id"]:
         previous = {}
     mine = not profile and names_own_records(text)
@@ -208,7 +208,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             if not ((no_coffee or no_caffeine) and not caffeine_question and "caffeine" in section.get("topics", [])):
                 focus = tuple(section["citation_ids"])
                 topics = set(section.get("topics", []))
-    record = bool(re.search(r"记录|平均|均值|覆盖|缺失|哪.*[天晚夜]|最[长短少多]|睡了多久|睡眠.*比较|比较.*睡眠|(?:这周|本周|上周).*睡|最近.*睡眠|\bp0[123]\b|\b(?:record|records|average|coverage|compare|shortest|longest)\b", text))
+    record = bool(re.search(r"记录|平均|均值|覆盖|缺失|哪.*[天晚夜]|最[长短少多]|睡了多久|睡眠.*比较|比较.*睡眠|(?:这周|本周|上周).*睡|最近.*睡眠|\bp0[1-4]\b|\b(?:record|records|average|coverage|compare|shortest|longest)\b", text))
     record = record or bool(profile or _OWN_RECORDS.search(text))
     # The week being compared against ("than last week", "vs the previous week",
     # "跟上周比"). Its spans also tell the period logic below that such a
@@ -363,7 +363,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             personal_assessment = False  # Stage/count questions need their own evidence, not the duration-only template.
     metrics = []
     for name, pattern in (
-        ("mean", r"平均|均值|average|mean|睡.*多久|睡了?几(?:个)?小时|\bhow (?:long|much|many hours)\b(?!.*\b(?:fall|fell|get|awake)\b).{0,12}\b(?:i|p0[123])\b.{0,6}\b(?:sleep|slept)\b"),
+        ("mean", r"平均|均值|average|mean|睡.*多久|睡了?几(?:个)?小时|\bhow (?:long|much|many hours)\b(?!.*\b(?:fall|fell|get|awake)\b).{0,12}\b(?:i|p0[1-4])\b.{0,6}\b(?:sleep|slept)\b"),
         ("coverage", r"覆盖|缺.*[天晚夜]|几[天晚夜].*(?:记录|缺)|coverage|missing|valid nights"),
         ("comparison", r"越来越|\b(?:getting|got|gotten) (?:better|worse)\b|\bimprov(?:ing|ed)\b|比较|前[一期周]|上周.*(?:比|好)|差值|变化|compare|previous|difference|change"),
         ("extrema", r"哪.*[天晚夜].*(?:短|长|少|多|差|好)|最[长短少多差好]|shortest|longest|\b(?:worst|best) (?:night|sleep)\b"),
@@ -390,7 +390,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             metrics.append("longest")
     if comparison_request and "comparison" not in metrics:
         metrics.append("comparison")
-    profile = re.search(r"(?<![a-z0-9])p0[123](?![a-z0-9])", text)
+    profile = re.search(r"(?<![a-z0-9])p0[1-4](?![a-z0-9])", text)
     period = None
     # "Last week" names the requested period unless it only appears as the
     # comparison baseline ("compare this week to last week").
@@ -561,7 +561,7 @@ def unavailable_measurement(question):
     if re.search(r"建议|改善|怎么办|应该|合适|正常|为什么|原因|什么意思|是什么(?:意思|含义)|定义|区别|"
                  r"advice|recommend|should|improve|why|what does.*mean|definition|difference between", text):
         return None
-    if not re.search(r"我的?|上周|这周|本周|昨晚|记录|平均|p0[123]|几点|my|last week|last night|average|what time|when did", text):
+    if not re.search(r"我的?|上周|这周|本周|昨晚|记录|平均|p0[1-4]|几点|my|last week|last night|average|what time|when did", text):
         return None
     # A mixed question still goes through the model, which can answer its
     # supported part and explain the missing fields from the supplied B rules.
@@ -616,7 +616,8 @@ def search_query(question, plan):
              "rem_sleep": "REM", "stage_distribution": "stage distribution", "wearables": "wearable tracker",
              "circadian": "circadian body clock", "sleep_diary": "sleep diary", "naps": "nap",
              "screens": "screen", "relaxation": "relax wind down", "routine": "routine schedule",
-             "daytime": "daytime sleep tired", "help": "seek help"}
+             "daytime": "daytime sleep tired", "help": "seek help",
+             "activity": "exercise", "weight": "body weight"}
     if topics:
         return " ".join(terms.get(topic, topic.replace("_", " ")) for topic in sorted(topics))[:500]
     return question[:500]

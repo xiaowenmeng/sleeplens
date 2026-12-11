@@ -16,7 +16,7 @@ from sleeplens.presentation import friendly_date, friendly_range
 
 
 MAX_ENTRIES = 30
-_PROFILE = re.compile(r"(?<![a-z0-9])p0[123](?![a-z0-9])", re.I)
+_PROFILE = re.compile(r"(?<![a-z0-9])p0[1-4](?![a-z0-9])", re.I)
 # Question wording -> measure. The more specific wording comes first.
 _MEASURES = {
     "wake_time": r"醒来(?:的)?(?:时间|时刻)|[醒起](?:得|来得)?(?:更|比较|最)?(?:早|晚)|\bwake-?(?: ?up)? time\b|\b(?:wake|woke)(?: up)? (?:\w+ )?(?:at|earlier|later)\b|\bwhat time .{0,20}\bw(?:ake|oke)\b",
@@ -45,12 +45,12 @@ _KINDS = (
     ("last_question", r"我(?:刚才|刚刚|刚|上一个|上次)的?(?:问题|问).{0,6}什么|\bwhat did i (?:just )?ask(?: you)?(?: just now| before)?" + _END + r"|\bwhat was my (?:last |previous )?question\b"),
     ("compare", r"(?:这|那)?(?:两个|俩|两人|两位|两晚|两者).{0,14}(?:更|比较|一样)(?:多|少|久|长|短|早|晚|吗)?|(?:谁|哪个(?:人|档案)?)(?:睡|醒|入睡|起|的).{0,8}(?:更|比较)(?:多|少|久|长|短|早|晚)|"
                 r"\b(?:which|who) (?:one |profile |person |night )?(?:of (?:the |those |them |these )?(?:two|both|them)\b.{0,30}\b" + _MORE_EN + r"|(?:slept|woke|fell|had|got|was) (?:\w+ ){0,3}?" + _MORE_EN + r")\b|\bcompare (?:those|these|them|the two|both)\b(?: (?:two|nights?|profiles?|people))?" + _END +
-                r"|p0[123].{0,25}(?:\b(?:or|than|and|vs)\b|和|跟|比|还是).{0,12}p0[123](?=.*(?:更|谁))|\b" + _MORE_EN + r"\b.{0,25}p0[123].{0,8}\b(?:or|than)\b.{0,4}p0[123]|p0[123].{0,8}\b(?:or|and)\b.{0,4}p0[123].{0,30}\b" + _MORE_EN + r"\b|p0[123].{0,25}\b" + _MORE_EN + r" than\b.{0,4}p0[123]"),
+                r"|p0[1-4].{0,25}(?:\b(?:or|than|and|vs)\b|和|跟|比|还是).{0,12}p0[1-4](?=.*(?:更|谁))|\b" + _MORE_EN + r"\b.{0,25}p0[1-4].{0,8}\b(?:or|than)\b.{0,4}p0[1-4]|p0[1-4].{0,8}\b(?:or|and)\b.{0,4}p0[1-4].{0,30}\b" + _MORE_EN + r"\b|p0[1-4].{0,25}\b" + _MORE_EN + r" than\b.{0,4}p0[1-4]"),
     ("source", r"(?:" + _ZH_REF + r"|你的?)(?:数字|数据|数值|结果|答案|结论|次数|时长)?.{0,4}(?:哪来|哪里来|从哪|哪儿来|怎么(?:来|得)|来自|(?:有)?什么(?:依据|根据)|依据是?什么)|\bwhere (?:did|do) you (?:get|take|find) (?:" + _IT + "|" + _SAID + r")\b|\bwhere (?:does|did|is|do) (?:" + _SAID + "|" + _IT + r") (?:come |came )?from\b|\bhow do you know (?:that|this)" + _END),
-    ("scope", _ZH_REF + r".{0,14}(?:是|属于|指的是|说的是|对应).{0,3}(?:" + _ZH_WHO + r"|p0[123])|^\s*(?:是|这是|那是)" + _ZH_WHO + r"的?(?:数据|记录|次数|结果)?[呀啊呢]?" + _END + "|"
+    ("scope", _ZH_REF + r".{0,14}(?:是|属于|指的是|说的是|对应).{0,3}(?:" + _ZH_WHO + r"|p0[1-4])|^\s*(?:是|这是|那是)" + _ZH_WHO + r"的?(?:数据|记录|次数|结果)?[呀啊呢]?" + _END + "|"
               r"\b" + _WHICH + r"\b.{0,60}\b" + _YOU_SAID + r"\b|\b(?!what da(?:y|te) is (?:it|this|today)\b)" + _WHICH + r" (?:was|were|is|are|does|did|do) (?:" + _SAID + "|" + _IT + r")(?: (?:for|about|from|of|on|belong to|refer to|cover|relate to|come from))*" + _END +
               r"|^\s*(?:for |on )?(?:which|what) (?:profile|person|date|night|day)(?: (?:and|or) (?:which |what )?(?:profile|person|date|night|day))?" + _END +
-              r"|\b(?:was|were|is|are) (?:" + _SAID + "|" + _IT + r") (?:for |about |from )?(?:p0[123]|last night|yesterday)\b"),
+              r"|\b(?:was|were|is|are) (?:" + _SAID + "|" + _IT + r") (?:for |about |from )?(?:p0[1-4]|last night|yesterday)\b"),
     ("certain", r"^\s*(?:你)?(?:真的)?(?:确定|肯定|没错|没看错|没搞错)(?:吗|么|吧)?" + _END + r"|^\s*(?:请)?(?:再|重新)(?:帮我)?(?:确认|核对|检查|查)(?:一下|一遍|一次)?" + _END + r"|\b(?:are|r) (?:you|u) (?:really |absolutely |quite |100% )?(?:sure|certain)(?: about (?:that|this|it))?" + _END + r"|\b(?:double[- ]?check|check) (?:that|it|this)?(?: again)?" + _END + r"|\bis (?:that|this) (?:right|correct|accurate|true)" + _END),
     ("repeat", r"你?(?:刚才|刚刚|前面|上面|之前)(?:都)?(?:说|讲|回答)(?:了|的)?(?:是)?(?:什么|啥)|再(?:说|讲)一(?:遍|次)|重复一?(?:下|遍)|\bwhat did you (?:just )?(?:say|tell me)\b(?! (?:to|i should))|\b(?:say|repeat) (?:that|it|" + _SAID + r"|your (?:last )?answer)(?: again)?" + _END + r"|\bcome again" + _END + r"|\bwhat was that (?:again|" + _VALUE + r")\b|\bwhat was " + _SAID + r" (?:again|" + _YOU_SAID + ")"),
 )

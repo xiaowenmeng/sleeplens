@@ -27,9 +27,9 @@
       "source_id": "H1",
       "title": "CDC · About Sleep",
       "filename": "H1.md",
-      "version": "2024-05-15-summary-v2",
+      "version": "2024-05-15-summary-v3",
       "effective_date": "2024-05-15",
-      "checked_at": "2026-11-24",
+      "checked_at": "2026-12-11",
       "source_url": "https://www.cdc.gov/sleep/about/",
       "synthetic": false,
       "scope": "General adult reference",
@@ -43,6 +43,10 @@
         ],
         "Habits": [
           "general_advice"
+        ],
+        "Activity": [
+          "activity",
+          "weight"
         ]
       }
     },
@@ -65,7 +69,8 @@
         "WindDown": [
           "relaxation",
           "screens",
-          "general_advice"
+          "general_advice",
+          "activity"
         ],
         "Caffeine": [
           "caffeine",
@@ -301,6 +306,155 @@
         ],
         "AwakeTime": [
           "night_waking"
+        ]
+      }
+    },
+    {
+      "source_id": "H13",
+      "title": "NIH/NHLBI · Sleep Apnea Causes",
+      "filename": "H13.md",
+      "version": "2025-01-09-summary-v1",
+      "effective_date": "2025-01-09",
+      "checked_at": "2026-12-11",
+      "source_url": "https://www.nhlbi.nih.gov/health/sleep-apnea/causes",
+      "synthetic": false,
+      "scope": "Risk factors for sleep apnea; not a diagnosis",
+      "section_topics": {
+        "Weight": [
+          "weight",
+          "breathing"
+        ]
+      }
+    },
+    {
+      "source_id": "H14",
+      "title": "NHS Every Mind Matters · Fall asleep faster and sleep better",
+      "filename": "H14.md",
+      "version": "undated",
+      "effective_date": "2026-12-11",
+      "checked_at": "2026-12-11",
+      "source_url": "https://www.nhs.uk/every-mind-matters/mental-health-issues/sleep/",
+      "synthetic": false,
+      "scope": "General adult self-care tips",
+      "section_topics": {
+        "Bedtime": [
+          "screens",
+          "relaxation",
+          "bedtime_drink",
+          "general_advice"
+        ]
+      }
+    },
+    {
+      "source_id": "H15",
+      "title": "NIH/NHLBI · Circadian Rhythm Disorders Treatment",
+      "filename": "H15.md",
+      "version": "2022-03-24-summary-v1",
+      "effective_date": "2022-03-24",
+      "checked_at": "2026-12-11",
+      "source_url": "https://www.nhlbi.nih.gov/health/circadian-rhythm-disorders/treatment",
+      "synthetic": false,
+      "scope": "Everyday timing habits only; light boxes and medicines need a clinician",
+      "section_topics": {
+        "Light": [
+          "circadian",
+          "routine"
+        ]
+      }
+    },
+    {
+      "source_id": "H16",
+      "title": "Haghayegh et al., Sleep Medicine Reviews (2019) · Warm shower or bath before bed",
+      "filename": "H16.md",
+      "version": "2019-summary-v1",
+      "effective_date": "2019-08-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://pubmed.ncbi.nlm.nih.gov/31102877/",
+      "synthetic": false,
+      "scope": "Summary of the abstract; general finding, not a personal prediction",
+      "section_topics": {
+        "WarmShower": [
+          "warm_bath"
+        ]
+      }
+    },
+    {
+      "source_id": "H17",
+      "title": "Scullin et al., Journal of Experimental Psychology: General (2018) · Writing a to-do list at bedtime",
+      "filename": "H17.md",
+      "version": "2018-summary-v1",
+      "effective_date": "2018-01-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://pubmed.ncbi.nlm.nih.gov/29058942/",
+      "synthetic": false,
+      "scope": "Summary of the abstract; one small laboratory study",
+      "section_topics": {
+        "ToDoList": [
+          "bedtime_writing"
+        ]
+      }
+    },
+    {
+      "source_id": "H18",
+      "title": "NIH/NCCIH · Chamomile",
+      "filename": "H18.md",
+      "version": "2024-11-summary-v1",
+      "effective_date": "2024-11-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://www.nccih.nih.gov/health/chamomile",
+      "synthetic": false,
+      "scope": "General safety information; not personal medical advice",
+      "section_topics": {
+        "Chamomile": [
+          "bedtime_drink"
+        ]
+      }
+    },
+    {
+      "source_id": "H19",
+      "title": "Kazemi et al., Complementary Therapies in Medicine (2024) · Chamomile and sleep",
+      "filename": "H19.md",
+      "version": "2024-summary-v1",
+      "effective_date": "2024-09-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://pubmed.ncbi.nlm.nih.gov/39106912/",
+      "synthetic": false,
+      "scope": "Summary of the abstract; results varied between studies",
+      "section_topics": {
+        "Chamomile": [
+          "bedtime_drink"
+        ]
+      }
+    },
+    {
+      "source_id": "H20",
+      "title": "Komada et al., Int. J. Environ. Res. Public Health (2020) · Milk, dairy and sleep",
+      "filename": "H20.md",
+      "version": "2020-summary-v1",
+      "effective_date": "2020-12-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7766425/",
+      "synthetic": false,
+      "scope": "Mostly small studies; funded by the Japan Dairy Association",
+      "section_topics": {
+        "Milk": [
+          "bedtime_drink"
+        ]
+      }
+    },
+    {
+      "source_id": "H21",
+      "title": "NIH/NCCIH · Melatonin: What You Need To Know",
+      "filename": "H21.md",
+      "version": "2024-05-summary-v1",
+      "effective_date": "2024-05-01",
+      "checked_at": "2026-12-11",
+      "source_url": "https://www.nccih.nih.gov/health/melatonin-what-you-need-to-know",
+      "synthetic": false,
+      "scope": "General information; no dose or personal recommendation",
+      "section_topics": {
+        "Melatonin": [
+          "medication"
         ]
       }
     }

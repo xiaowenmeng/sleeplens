@@ -34,8 +34,8 @@ def _component():
 def sync(own, *, today, keep=True):
     """Restore once per visit, then save. Returns True when records were restored."""
     loaded = st.session_state.get("browser_records_loaded", False)
-    # An age alone is worth remembering too.
-    records = own.to_json() if loaded and keep and (own or own.age is not None) else ""
+    # The details about you are worth remembering without any nights too.
+    records = own.to_json() if loaded and keep and (own or own.about) else ""
     with st.container(key="browser_store"):
         result = _component()(key="own_records_store", data={"loaded": loaded, "records": records},
                               default={"stored": None}, on_stored_change=lambda: None)

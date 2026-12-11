@@ -11,7 +11,7 @@ import pandas as pd
 import altair as alt
 import streamlit as st
 
-from sleeplens import browser_store, display_data, own_records, records_page
+from sleeplens import browser_store, coaching, display_data, own_records, records_page
 from sleeplens.analysis import berlin_today
 from sleeplens.config import ConfigError, load_share_settings
 from sleeplens.dashboard import DashboardSession, chart_rows, selection_days
@@ -24,7 +24,7 @@ from sleeplens.onboarding import (
 )
 
 
-APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v1"
+APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v2-coaching-v1"
 
 
 TEXT = {
@@ -259,7 +259,7 @@ def _statistics(result, text):
         for column, label, key in zip(columns, ["mean_onset", "mean_wake", "mean_awakenings", "mean_awake"],
                                       ["mean_sleep_onset", "mean_wake_time", "mean_night_awakenings", "mean_awake_min"]):
             value = current[key]
-            column.metric(text[label], value if isinstance(value, str) else f"{value:.1f}")
+            column.metric(text[label], text["none"] if value is None else value if isinstance(value, str) else f"{value:.1f}")
         st.caption(f"{current['detail_nights']}/{nights} · Europe/Berlin")
     if any(w["code"] == "zero_value_requires_verification" for w in result["warnings"]):
         st.warning("有效0分钟记录需核验，不能据此认定整夜未睡。" if text["min"] == TEXT["中文"]["min"]
@@ -368,6 +368,18 @@ def _turn(turn, text):
                     st.json(calculation, expanded=False)
         if turn.get("trace_warning"):
             st.caption(text["trace_error"])
+
+
+def _say(words):
+    """A button that speaks for the visitor; _page sends it like typed text."""
+    st.session_state["button_reply"] = words
+
+
+def _choices(options, name):
+    if options:
+        with st.container(key=f"choices_{name}", horizontal=True):
+            for index, option in enumerate(options):
+                st.button(option, key=f"choice_{name}_{index}", on_click=_say, args=(option,))
 
 
 def _prepare_example(question):
@@ -580,6 +592,12 @@ def _page(view, *, shared):
         st.caption("正在使用：你自己填写的记录。" if mine else f"正在使用：示例档案 {view.selection['profile_id']}。想问自己的睡眠，可以在“我的记录”里填写。")
     else:
         st.caption("Using: the records you filled in." if mine else f"Using: sample profile {view.selection['profile_id']}. To ask about your own sleep, fill it in under My records.")
+    if offered := view.offer():
+        # Raised before anything else, because the visitor hasn't asked.
+        spoken = "Chinese" if language == "中文" else "English"
+        with st.container(border=True, key="offer"):
+            st.markdown(coaching.offer_text(offered, spoken))
+            _choices(coaching.offer_choices(spoken), "offer")
     info = data_catalogue(view.selection.get("profile_id", "P01"), today=berlin_today())
     _first_use_header(info, language, bool(view.turns))
     _example_buttons(info, language, view.selection)
@@ -591,9 +609,15 @@ def _page(view, *, shared):
     _first_use_details(info, language)
     conversation = st.container(key="conversation")
     with conversation:
-        for turn in view.turns:
+        for index, turn in enumerate(view.turns):
+            if view.answered_offer and view.answered_offer[1] == index:
+                with st.chat_message("assistant"):
+                    st.markdown(coaching.offer_text(view.answered_offer[0], turn["answer_language"]))
             _turn(turn, text)
-    prompt = st.chat_input(text["placeholder"], max_chars=4000, key="chat_question")
+        if view.turns:
+            _choices(view.turns[-1].get("choices"), f"turn_{len(view.turns)}_{view.turns[-1]['turn_number']}")
+    typed = st.chat_input(text["placeholder"], max_chars=4000, key="chat_question")
+    prompt = st.session_state.pop("button_reply", None) or typed
     if prompt:
         try:
             with conversation:

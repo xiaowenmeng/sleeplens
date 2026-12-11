@@ -239,7 +239,7 @@ def discourse_quantity(text, match):
         or (match["unit"].lower() in {"night", "nights"} and re.search(r"\bafter\s*$", prefix, re.I)
             and re.match(r"\s+of (?:poor|bad) sleep\b", suffix, re.I)))
     if (kind == "nights" and value == 1 and poor_night_condition
-            and not re.search(r"记录|有效|总共|一共|共有|连续|本期|前期|本周|上周|昨|你的|我的|您的|P0[123]|有\s*$|\b(?:your|my|records?|recorded|observed|measured)\b", prefix, re.I)):
+            and not re.search(r"记录|有效|总共|一共|共有|连续|本期|前期|本周|上周|昨|你的|我的|您的|P0[1-4]|有\s*$|\b(?:your|my|records?|recorded|observed|measured)\b", prefix, re.I)):
         return True  # "After a poor night" describes a condition, not coverage.
     return value == 1 and ((kind == "nights" and bool(re.search(r"单凭|仅凭|只凭|只看|仅看|单看|single|only|这$|那$|当$|同$|某$|每$", prefix, re.I))) or
                            (kind == "count" and bool(re.search(r"最后|最终|每", prefix))))
@@ -517,7 +517,7 @@ def personal_quantity(text, match):
     prefix, suffix = _context(text, match.start(), match.end())
     if re.search(r"如果|假设|假如|若(?:是|有|记录|你)|\b(?:if|suppose|assuming)\b|不能(?:直接)?(?:认为|证明|断定)|无法(?:据此)?(?:确认|证明)|不等于|不足以证明|does not (?:prove|mean)|cannot (?:prove|conclude|infer)", prefix, re.I):
         return False
-    personal = bool(re.search(r"你的|我的|您的|你昨|我昨|P0[123]|这(?:一)?晚|这天|这一夜|该晚|该夜|昨晚|本期|前期|本周|上周|这条(?:有效)?记录|该条记录|\b(?:your|my|last night|this night)\b", prefix, re.I))
+    personal = bool(re.search(r"你的|我的|您的|你昨|我昨|P0[1-4]|这(?:一)?晚|这天|这一夜|该晚|该夜|昨晚|本期|前期|本周|上周|这条(?:有效)?记录|该条记录|\b(?:your|my|last night|this night)\b", prefix, re.I))
     assignment = bool(re.match(r"\s*(?:是|就是|为|is|was).{0,12}(?:你的|我的|您的|your|my).{0,12}(?:记录|时长|睡眠|record|sleep)", suffix, re.I))
     factual = bool(re.search(r"睡了|总睡眠|时长(?:是|为)|深睡|浅睡|REM|夜醒|清醒|记录.{0,50}(?:显示|测得|测到|不是|是|为)|\bslept\b|\b(?:record|duration).{0,40}(?:shows|was|is)\b", prefix, re.I))
     general = bool(re.search(r"一般|参考|建议|指导|规则|定义|技术|字段|取值|范围|reference|recommend|guidance|technical|field|range", prefix, re.I))

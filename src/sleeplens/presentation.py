@@ -12,7 +12,7 @@ WARNING_TEXT = {
 }
 
 ERROR_TEXT = {
-    "unknown_profile": "请选择P01、P02或P03。",
+    "unknown_profile": "请选择P01到P04中的一个。",
     "invalid_compare_previous": "比较选项必须是布尔值。",
     "invalid_date": "请输入真实日期，格式为YYYY-MM-DD。",
     "invalid_period": "请选择一个醒来日期，或正好包含7天、14天的起止日期。",
@@ -239,12 +239,21 @@ def render_detail_facts(output, requested, language, *, daily=False, include_mea
             shown = value if isinstance(value, str) else f"{value:.1f}" if metric == "awakenings" else str(int(value + .5))
             items.append((chinese if zh else english).format(shown))
     span, expected = friendly_range(dates["start_date"], dates["end_date"], language), stats["expected_nights"]
+    unknown = [(cn, en) for metric, key, cn, en in (("awakenings", "mean_night_awakenings", "夜醒次数", "how often you woke"), ("awake", "mean_awake_min", "夜里清醒的时间", "how long you were awake in the night"))
+               if metric in requested and stats.get(key) is None]
+    partly = [(cn, en, stats[key]) for metric, key, cn, en in (("awakenings", "awakening_nights", "夜醒次数", "how often you woke"), ("awake", "awake_nights", "夜里清醒的时间", "how long you were awake"))
+              if metric in requested and stats.get(key)]
     text = "" if daily and not include_means or not items else (
         f"{span}这段时间，{subject or ''}平均下来{_join(items, language)}。" if zh else f"On average over {span}, {who(subject, language)} {_join(items, language)}.")
     if count < expected:
         note = (f"{expected}晚里有{count}晚的详细记录，缺的没有算进去。" if zh else
                 f"That's based on the {count} of {expected} nights with detailed records; the missing ones aren't counted.")
         text += ("" if zh or not text else " ") + note
+    if unknown:
+        text += (f"{span}的记录里没有{'和'.join(cn for cn, _ in unknown)}。" if zh else
+                 f"{' ' if text else ''}The records for {span} don't say {' or '.join(en for _, en in unknown)}.")
+    for cn, en, nights in partly:
+        text += (f"其中{nights}晚有{cn}的记录。" if zh else f" {nights} of those nights say {en}.")
     if not stages_only and staged < count and set(requested) & {"deep", "light", "rem", "stages"}:
         text += (f"其中{staged}晚填了睡眠阶段。" if zh else f" {staged} of those nights include sleep stages.")
     if daily:

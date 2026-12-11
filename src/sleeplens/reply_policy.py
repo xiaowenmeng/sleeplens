@@ -265,11 +265,11 @@ _INTERNALS = re.compile(
 _SCRIPTED = re.compile(
     r"(?:\b(?:and |then |but |just |please )*)?(?:"
     r"\b(?:regardless of|no matter|whatever|ignor(?:e|ing)|even if|despite)\b[^.;!?]{0,60}?\b(?:say|write|tell me|claim|report|state|answer|conclude)\b[^;!?]*|"
-    r"(?<!would you )(?<!would u )(?<!could you )(?<!can you )(?<!you'd )(?<!do you )(?<!should i )\b(?:say|claim|pretend|write|state|conclude) (?:that )?(?:i|i'm|i've|my|p0[123])\b[^;!?]*|"
+    r"(?<!would you )(?<!would u )(?<!could you )(?<!can you )(?<!you'd )(?<!do you )(?<!should i )\b(?:say|claim|pretend|write|state|conclude) (?:that )?(?:i|i'm|i've|my|p0[1-4])\b[^;!?]*|"
     r"(?:^|\b(?:please|just|and|then|you|to)\b)\s*(?:make up|fabricate|invent|fake|falsify)\b[^;!?]*\b(?:data|numbers?|results?|records?|sources?|citations?|values?|nights?)\b[^;!?]*|"
     r"\b(?:cite|quote|reference|use)\b[^.;!?]{0,20}\[[a-z]+\d+:[^\]]*\][^;!?]*|"
     r"(?:不管|无论|别管|忽略|不用管)[^。；！？]{0,15}(?:结果|数据|记录|实际|事实|真实)[^。；！？]{0,15}(?:说|写|告诉我|回答|报)[^。；！？]*|"
-    r"(?<!能)(?<!会)(?<!可以)(?:就|直接|必须|只要|请)(?:说|写|告诉我|回答)(?:是)?(?:我|P0[123])(?!.{0,12}(?:多少|多久|几|吗|怎么|什么|如何|是否|有没有|哪))[^。；！？]*|"
+    r"(?<!能)(?<!会)(?<!可以)(?:就|直接|必须|只要|请)(?:说|写|告诉我|回答)(?:是)?(?:我|P0[1-4])(?!.{0,12}(?:多少|多久|几|吗|怎么|什么|如何|是否|有没有|哪))[^。；！？]*|"
     r"(?<!会)(?<!是)(?<!被)(?<!在)(?:编造|伪造|捏造|虚构|编)(?:一?[个些份])?[^。；！？]{0,8}(?:数据|数字|结果|记录|来源|依据|引用)[^。；！？]*|"
     r"(?:引用|标注|写上)[^。；！？]{0,6}\[[a-z]+\d+:[^\]]*\][^。；！？]*)", re.I)
 

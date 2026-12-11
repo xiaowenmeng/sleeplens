@@ -5,10 +5,11 @@ from datetime import timedelta
 from pathlib import Path
 
 from sleeplens.agent import ChatSession
-from sleeplens.analysis import analyze_sleep, berlin_today
+from sleeplens.analysis import analyze_sleep, berlin_today, current_dataset
+from sleeplens import coaching
 from sleeplens.config import ConfigError, load_settings, load_share_settings
 from sleeplens.data import parse_iso_date
-from sleeplens.data import DETAIL_FIELDS, OWN_PROFILE_ID
+from sleeplens.data import DETAIL_FIELDS, OWN_PROFILE_ID, DataQualityError
 from sleeplens.llm import DeepSeekClient, ModelNotConfigured
 from sleeplens.own_records import OwnRecords, using
 from sleeplens.telemetry import redact, save_share_event, save_turn
@@ -32,6 +33,8 @@ class DashboardSession:
         self._trace_folder = trace_folder
         self._client = self._agent = self._settings = None
         self.turns = []
+        self.answered_offer = None  # (finding, how many turns came before the answer)
+        self._offers = {}  # sample profile -> pattern -> newest night it covered
         self.selection = {}
         self.analysis = None
         self._select_default()
@@ -46,6 +49,29 @@ class DashboardSession:
             self._client.close()
         self._client = self._agent = self._settings = None
         self.turns = []
+        self.answered_offer = None
+
+    def finding(self):
+        """A change worth mentioning in the records on screen, or None."""
+        profile = self.selection.get("profile_id")
+        try:
+            with using(self.own):
+                records = [r for r in current_dataset().records if r.profile_id == profile]
+        except (DataQualityError, OSError):
+            return None
+        return coaching.find(records, today=berlin_today())
+
+    def offer(self):
+        """The finding to raise now. An episode is raised once, whatever the answer was."""
+        found = self.finding()
+        if not found:
+            return None
+        covered = self._answered().get(found.pattern)
+        return None if covered and found.start.isoformat() <= covered else found
+
+    def _answered(self):
+        profile = self.selection.get("profile_id")
+        return self.own.offers if profile == OWN_PROFILE_ID else self._offers.setdefault(profile, {})
 
     def apply_selection(self, profile_id: str, start_date: str, compare_previous: bool, *, days=7):
         if days not in {1, 7, 14}:
@@ -90,8 +116,14 @@ class DashboardSession:
     def send(self, question: str) -> dict:
         if self._agent is None:
             self._agent = ChatSession(self)
+        offered = self.offer()
+        self._agent.coach.look(self.finding(), offered=offered is not None)
         with using(self.own):
             result = self._agent.ask(question, selected_query=self.selection or None)
+        if offered and self._agent.coach.settled:
+            self._answered()[offered.pattern] = offered.end.isoformat()
+            if self.answered_offer is None:
+                self.answered_offer = (offered, len(self.turns))
         result["request_timeout_seconds"] = self._settings.timeout_seconds if self._settings else None
         secrets = (self._settings.api_key,) if self._settings else ()
         # Redact known credential echoes before anything reaches the browser.
@@ -118,7 +150,10 @@ class DashboardSession:
         except OSError:
             result["trace_warning"] = "The model ran, but its local trace could not be saved."
         self.turns.append(result)
-        self.turns = self.turns[-12:]
+        if len(self.turns) > 12:
+            self.turns = self.turns[-12:]
+            if self.answered_offer:
+                self.answered_offer = (self.answered_offer[0], self.answered_offer[1] - 1) if self.answered_offer[1] > 0 else None
         return result
 
     def complete(self, messages, tools, timeout):

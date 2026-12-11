@@ -140,6 +140,7 @@ _UNRECORDED = (
     (r"stress (?:level|score)s?|\bhow stressed\b|压力(?:值|指数|水平|有多大)", "压力", "stress levels"),
     (r"(?:sleep|readiness|recovery|energy) score|睡眠(?:评分|得分|分数|打分)|身体电量", "睡眠评分", "a sleep score"),
     (r"sleep efficiency|睡眠效率", "睡眠效率", "sleep efficiency"),
+    (r"\bp0[1-4]\b.*\b(?:weigh(?:s|t|ed)?|exercis\w+|activity|work(?:s|ed)? out)\b|\b(?:weigh(?:s|t)?|exercises?|activity)\b.*\bp0[1-4]\b|p0[1-4].*(?:体重|多重|运动|锻炼)|(?:体重|运动量).*p0[1-4]", "体重和运动", "weight or exercise"),
     (r"\btoss(?:ed|ing)?\b.{0,5}\bturn|\b(?:body )?movements?\b|sleep(?:ing)? position|翻身|体动|睡姿", "翻身和睡姿", "movement or sleep position"),
 )
 # Advice and general knowledge about the same thing are different questions.
@@ -150,7 +151,7 @@ _GENERAL = re.compile(
 _LOOKUP = re.compile(
     r"\b(?:what|how|did|do|does|was|were|is|are|show|tell|give|check|see|look|any|which|when)\b|[?？]|多少|几|吗|呢|看|查|有没有|是不是|怎么样|如何|告诉我|显示", re.I)
 _OF_MINE = re.compile(
-    r"\bmy\b|\bi\b|\bme\b|\bp0[123]\b|\blast (?:night|week)\b|\byesterday\b|\btoday\b|\bthis week\b|\brecords?\b|"
+    r"\bmy\b|\bi\b|\bme\b|(?<![a-z0-9])p0[1-4](?!\d)|\blast (?:night|week)\b|\byesterday\b|\btoday\b|\bthis week\b|\brecords?\b|"
     r"我|昨|前晚|今天|这周|本周|上周|那晚|记录|数据", re.I)
 
 
@@ -186,8 +187,8 @@ def unknown_profile_reply(question, language):
         return None
     name, mine = match.group().upper(), bool(own_records.active())
     if language == "Chinese":
-        return f"没有{name}这个档案，所以没有数据可看。目前有P01、P02和P03三个示例档案" + ("，还有你自己填的记录。" if mine else "。") + "你想看哪一个？"
-    return (f"There's no profile called {name}, so I have no data for it. The sample profiles are P01, P02 and P03"
+        return f"没有{name}这个档案，所以没有数据可看。目前有P01、P02、P03和P04四个示例档案" + ("，还有你自己填的记录。" if mine else "。") + "你想看哪一个？"
+    return (f"There's no profile called {name}, so I have no data for it. The sample profiles are P01 to P04"
             + (", plus the records you entered yourself" if mine else "") + ". Which one would you like?")
 
 
@@ -214,7 +215,7 @@ def age_reply(language):
 
 # answer_validation statuses of replies that only explain a limit. Nothing may
 # replace them with figures that don't answer the question.
-LIMIT_STATUSES = frozenset({"unknown_profile", "age_outside_references", "not_in_records", "stage_definition", "glossary"})
+LIMIT_STATUSES = frozenset({"unknown_profile", "age_outside_references", "not_in_records", "stage_definition", "glossary", "about_you"})
 
 
 # --- Nothing to go on ------------------------------------------------------
