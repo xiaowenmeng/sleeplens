@@ -473,16 +473,22 @@ def main():
         st.session_state.pop("share_access_input", None)
         if not st.session_state.get("share_notice_accepted"):
             st.title("SleepLens · Preview")
+            st.markdown(
+                "**What you can do**\n\n"
+                "- Look up a night, compare two weeks, or ask whether a number is typical.\n"
+                "- Get suggestions for sleeping better, based on up to 14 days of records. When recent nights are clearly later or shorter than usual, SleepLens offers some by itself.\n"
+                "- Try five sample profiles (P01 to P05), fill in your own nights, or upload a watch or health app export.\n"
+                "- Ask in English or Chinese. Each answer shows its time, token use and estimated cost."
+            )
             st.markdown("**Before you start**")
             st.info(
                 "- The sample sleep records are synthetic and don't belong to any real person.\n"
-                "- Nights you fill in under My records are kept in your browser, not saved on our server. "
-                "The ones needed for an answer are sent to the AI service below.\n"
+                "- What you add under My records (nights you type in or upload, age, weight and activity) is kept in your browser, not saved on our server. "
+                "The parts needed for an answer are sent to the AI service below.\n"
                 "- Please use made-up scenarios only. Don't enter real health or personal details about yourself or anyone else.\n"
                 "- Your questions are sent to a third-party AI model service to generate answers.\n"
-                "- We keep only usage logs without your conversation text (such as timing, status and usage) "
-                f"for {sharing.log_days} days.\n"
-                "- SleepLens offers general sleep information and is not a substitute for medical advice."
+                f"- The only thing we store is usage logs (such as timing, status and token use, never your messages), for {sharing.log_days} days.\n"
+                "- SleepLens gives general sleep information and suggestions. It doesn't diagnose, recommend medicines or replace a doctor, and it isn't an emergency service."
             )
             consent = st.checkbox("I understand", key="share_consent")
             if st.button("Start", disabled=not consent):

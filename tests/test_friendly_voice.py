@@ -113,7 +113,7 @@ def test_date_ranges_read_naturally_across_months_and_years(start, end, english,
 
 def test_comparison_wording_handles_the_smallest_real_differences(week):
     from sleeplens.presentation import comparison_answer
-    expected = {0.6: "very slightly more", -0.6: "very slightly less", 1.2: "more than the previous week, by about 1 minute a",
+    expected = {0.6: "about the same as the previous week: under a minute more a night", -0.6: "under a minute less a night", 1.2: "more than the previous week, by about 1 minute a",
                 -0.04: "The same as the previous week"}
     for delta, words in expected.items():
         assert words in comparison_answer({**week, "difference_min": delta}, "English")

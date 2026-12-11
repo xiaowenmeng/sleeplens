@@ -434,7 +434,9 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
     if not failed:
         # Retain revalidated paragraphs; explain the omitted health conclusion.
         # Advice that survived the checks is an answer; "I can't offer advice" after it would contradict it.
-        if partial and plan.task in {"health", "combined"} and not plan.wants_improvement:
+        # The same goes for "I can't say what these records mean" after a sourced explanation.
+        explained = not health_gap and not plan.causality_question and re_has_health_citation(result["answer"])
+        if partial and plan.task in {"health", "combined"} and not plan.wants_improvement and not explained:
             knowledge_error = health_gap and any(s.get("status") == "tool_error" for s in searches)
             key = ("knowledge_read_failure" if knowledge_error else "cause_limit" if plan.causality_question else "interpretation_limit")
             result["answer"] += "\n\n" + message(key, language)
@@ -460,6 +462,11 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             result["answer_validation"]["fallback"] = "application_cause" if plan.causality_question else "application_overview"
             result["reply_policy"] = policy_trace("record_answer", result["answer_validation"]["fallback"])
             return
+    if "extrema" in plan.metrics and result.get("verified_record_facts") and not plan.wants_improvement and not plan.personal_assessment:
+        # "Which night was shortest?" is settled by naming the night.
+        result.update(status="answered", answer=result.pop("verified_record_facts"), error=None)
+        result["reply_policy"] = policy_trace("record_answer", "application_lookup")
+        return
     if code:
         key = ("knowledge_read_failure" if code in {"skill_unavailable", "knowledge_unavailable"} else
                "answer_unavailable" if result.get("verified_record_facts") else

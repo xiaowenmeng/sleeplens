@@ -224,3 +224,44 @@ def test_the_shared_log_does_not_say_which_topic_came_up(view, monkeypatch, tmp_
     view.send("I'm depressed, how can I fall asleep?")
     logs = "".join(path.read_text(encoding="utf-8") for path in tmp_path.glob("*.json"))
     assert "sensitive_topic" in logs and "mental" not in logs and "depress" not in logs
+
+
+# --- feeling low, in everyday words -----------------------------------------------------
+@pytest.mark.parametrize("question", [
+    "My mood has been really low, and my sleep is getting worse. Where should I start?", "I've been feeling down and can't sleep",
+    "my friend feels really low, how can they sleep better?", "我最近情绪很低落，睡眠也越来越差，从哪里开始", "最近心情不好睡不着",
+])
+def test_low_mood_gets_gentle_ideas_their_limits_and_where_to_turn(view, question):
+    turn = view.send(question)
+    zh = turn["answer_language"] == "Chinese"
+    assert turn["answer"] in sensitive.REPLIES["low_mood"] and not view.calls
+    assert turn["citation_check"]["status"] == "valid" and len(turn["citation_check"]["references"]) == 2
+    for words in (("不一定能让心情好起来", "心理咨询师", "危机热线") if zh else ("may not lift your mood", "therapist", "crisis line")):
+        assert words in turn["answer"]
+    assert "**" in view.send("How can I sleep better?")["answer"]  # Not a reason to refuse later questions.
+
+
+@pytest.mark.parametrize("question", ["I can't stop crying at night, how can I sleep?", "I've lost interest in everything and sleep badly", "I feel worthless and can't sleep",
+                                      "对什么都没兴趣，晚上睡不着", "每天都想哭，睡不好怎么办"])
+def test_signs_of_something_heavier_still_get_no_tips(view, question):
+    assert view.send(question)["answer"] in sensitive.REPLIES["mental_health"]
+    assert "**" not in view.send("How can I sleep better?")["answer"]
+
+
+@pytest.mark.parametrize("told,reply", [("I'm depressed", "mental_health"), ("I'm 15", "minor")])
+def test_low_mood_never_reopens_tips_after_something_heavier(view, told, reply):
+    view.send(told)
+    assert view.send("My mood has been really low, how can I sleep better?")["answer"] in sensitive.REPLIES[reply]
+
+
+def test_a_low_teenager_gets_no_adult_tips(view):
+    assert view.send("I'm 15 and my mood has been really low")["answer"] in sensitive.REPLIES["minor"]
+
+
+@pytest.mark.parametrize("question", [
+    "Can poor sleep cause low mood?", "How does sleep affect my mood?", "I'm not feeling down, just tired", "I'm in a bad mood because I slept badly",
+    "My REM has been really low lately", "My heart rate feels low at night", "I feel low on energy", "I'm really down for a nap", "I'm hopeless at getting up early",
+    "睡眠不足会导致情绪低落吗", "今天心情不好，昨晚睡了多久", "我没有情绪低落，只是困", "我深睡很低",
+])
+def test_ordinary_uses_of_the_same_words_are_answered(question):
+    assert sensitive.topic(question) is None

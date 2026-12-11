@@ -41,13 +41,13 @@ def test_function_examples_use_real_dates_fields_and_supported_windows(profile, 
 
     info = data_catalogue(profile, today=date(2026, 12, 27))
     examples = question_examples(info, language)
-    assert {e["id"] for e in examples} == {"duration", "deep", "stages", "period", "knowledge", "normality"}
+    assert {e["id"] for e in examples} == {"duration", "period", "shortest", "stages", "normality", "knowledge", "improve", "asleep", "remedy"}
     for example in examples:
         if example["query"]:
             assert example["query"]["profile_id"] == profile
             output = analyze_sleep(**example["query"], today=date(2026, 12, 27))
             assert output["current"]["valid_nights"] > 0
-            if example["id"] in {"deep", "stages", "normality"}:
+            if example["id"] in {"stages", "normality"}:
                 row = output["daily_records"]["current"][0]
                 assert row["sleep_min"] > 0 and all(row[k] is not None for k in ["deep_sleep_min", "light_sleep_min", "rem_sleep_min"])
             if example["query"]["compare_previous"]:
@@ -67,7 +67,7 @@ def test_examples_for_the_newest_night_use_relative_wording(language):
     for example in examples:
         if example["query"]:
             assert "2026-" not in example["question"]
-            assert (week if example["id"] == "period" else night) in example["question"]
+            assert (week if example["id"] in {"period", "shortest"} else night) in example["question"]
             plan = plan_query(example["question"], today=today)
             assert plan.period == (example["query"]["start_date"], example["query"]["end_date"])
 
@@ -125,7 +125,7 @@ def test_profile_and_language_changes_update_examples_without_duplicate_selector
     assert "当前档案 P02" not in shown and "可以这样提问" not in shown
     assert "SleepLens is an adult" not in shown
     assert len([s for s in app.selectbox if s.key == "record_profile"]) == 1
-    app.button(key="example_deep").click().run()
+    app.button(key="example_normality").click().run()
     assert app.chat_input[0].proto.set_value and "P02" in app.chat_input[0].proto.value
     assert "深睡" in app.chat_input[0].proto.value and not app.session_state["dashboard"].turns
 
@@ -235,7 +235,7 @@ def test_examples_respect_completed_dates_and_legacy_missing_fields():
     assert info["complete_detail_nights"] == 0
     assert [r["field"] for r in metric_rows(info, "English")] == ["sleep_min"]
     examples = question_examples(info, "English")
-    assert {e["id"] for e in examples} == {"duration", "knowledge"}
+    assert {e["id"] for e in examples} == {"duration", "knowledge", "improve", "asleep", "remedy"}
     assert all(e["query"] is None or e["query"]["end_date"] <= "2026-11-16" for e in examples)
 
 
@@ -254,3 +254,28 @@ def test_unusable_data_is_not_presented_as_zero_records(monkeypatch, problem, is
     assert info["status"] == "unavailable" and info["issue"] == issue
     assert "unique_dates" not in info and "valid_nights" not in info
     assert all(e["query"] is None for e in question_examples(info, "English"))
+
+
+@pytest.mark.parametrize("language", ["中文", "English"])
+@pytest.mark.parametrize("profile", ["P01", "ME"])
+def test_advice_examples_get_advice(language, profile):
+    """Each prepared question about sleeping better has an answer ready, without the model."""
+    from datetime import time
+    from sleeplens import own_records
+    from sleeplens.dashboard import DashboardSession
+    from sleeplens.onboarding import data_catalogue, question_examples
+
+    own = own_records.OwnRecords()
+    own.save(own_records.build_record(date(2026, 11, 26), time(0, 0), time(7, 45), today=date(2026, 11, 26)))
+    with own_records.using(own):
+        examples = {e["id"]: e["question"] for e in question_examples(data_catalogue(profile, today=date(2026, 11, 26)), language)}
+    assert "ME" not in " ".join(examples.values())
+    for key in ("improve", "asleep", "remedy"):
+        session = DashboardSession(own=own)
+        session.switch_profile(profile)
+        assert session.send(examples[key])["reply_policy"]["category"] == "coaching"
+
+
+@pytest.mark.parametrize("question,metric", [("Which night did I sleep the least this week?", "shortest"), ("Which night did P01 sleep most over the past 7 days?", "longest")])
+def test_least_and_most_sleep_name_a_night(question, metric):
+    assert {"extrema", metric} <= set(plan_query(question, today=date(2026, 11, 26)).metrics)

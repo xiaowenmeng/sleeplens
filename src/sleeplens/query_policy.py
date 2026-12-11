@@ -386,7 +386,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         ("mean", r"平均|均值|average|mean|睡.*多久|睡了?几(?:个)?小时|\bhow (?:long|much|many hours)\b(?!.*\b(?:fall|fell|get|awake)\b).{0,12}\b(?:i|p0[1-5])\b.{0,6}\b(?:sleep|slept)\b"),
         ("coverage", r"覆盖|缺.*[天晚夜]|几[天晚夜].*(?:记录|缺)|coverage|missing|valid nights"),
         ("comparison", r"越来越|\b(?:getting|got|gotten) (?:better|worse)\b|\bimprov(?:ing|ed)\b|比较|前[一期周]|上周.*(?:比|好)|差值|变化|compare|previous|difference|change"),
-        ("extrema", r"哪.*[天晚夜].*(?:短|长|少|多|差|好)|最[长短少多差好]|shortest|longest|\b(?:worst|best) (?:night|sleep)\b"),
+        ("extrema", r"哪.*[天晚夜].*(?:短|长|少|多|差|好)|最[长短少多差好]|shortest|longest|\b(?:worst|best) (?:night|sleep)\b|\bsle(?:ep|pt) (?:the )?(?:least|most)\b|\bthe (?:least|most) sleep\b"),
         ("daily", r"逐[天夜]|每天.*(?:记录|醒|睡)|哪几[天晚夜]|各[天晚夜]|daily|night.by.night|which nights"),
     ):
         if re.search(pattern, text):
@@ -404,9 +404,9 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         if "awakenings" in detail_metrics and interpretation and task == "combined":
             metrics.extend(metric for metric in ("awake",) if metric not in metrics)
     if "extrema" in metrics:
-        if re.search(r"最[短少]|shortest", text):
+        if re.search(r"最[短少]|shortest|\bsle(?:ep|pt) (?:the )?least\b|\bleast sleep\b", text):
             metrics.append("shortest")
-        if re.search(r"最[长多]|longest", text):
+        if re.search(r"最[长多]|longest|\bsle(?:ep|pt) (?:the )?most\b|\bmost sleep\b", text):
             metrics.append("longest")
     if comparison_request and "comparison" not in metrics:
         metrics.append("comparison")

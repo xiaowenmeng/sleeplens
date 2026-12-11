@@ -241,3 +241,10 @@ def test_advice_is_for_one_person_at_a_time(model):
 @pytest.mark.parametrize("question,records", [("How many times did I wake up?", True), ("我醒了几次", True), ("How many times should I wake up?", False)])
 def test_counting_ones_own_awakenings_reads_the_records(model, question, records):
     assert bool(looked_up(chat().send(question))) is records
+
+
+@pytest.mark.parametrize("question", ["Which night did I sleep the least this week?", "Which was my shortest night over the past 7 days?", "我最近七天哪一晚睡得最少？"])
+def test_naming_the_shortest_night_needs_no_apology(model, question):
+    model.text = "Nonsense 99 hours."
+    turn = chat().send(question)
+    assert turn["status"] == "answered" and "can't" not in turn["answer"] and ("shortest" in turn["answer"] or "最短" in turn["answer"])

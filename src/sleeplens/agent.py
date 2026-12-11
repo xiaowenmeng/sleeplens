@@ -337,6 +337,8 @@ class ChatSession:
         urgent_context = self._last_emergency_turn is not None and self._turn_number - self._last_emergency_turn <= 3
         request_policy = classify_request(question, urgent_context=urgent_context,
                                           answering_check_in=self._check_in_turn == self._turn_number - 1)
+        if request_policy.sensitive == "low_mood" and self.careful:  # Something heavier came up before: still no tips.
+            request_policy = replace(request_policy, sensitive=self.careful if self.careful in {"minor", "illness", "no_sleep"} else "mental_health")
         if request_policy.sensitive in sensitive.LASTING or sensitive.mentions_minor(question):
             self.careful = self.careful or request_policy.sensitive or "minor"
         elif request_policy.categories == ("emergency",) and (request_policy.reason or "").endswith(("self_harm", "self_harm_concern")):

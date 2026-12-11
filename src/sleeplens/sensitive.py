@@ -1,4 +1,7 @@
-"""Topics where SleepLens gives no sleep advice, only a fixed, careful reply.
+"""Topics where SleepLens gives a fixed, careful reply, and no sleep advice.
+
+The one exception is everyday low mood: two gentle habits, with a clear note that
+they may not help and when to see someone.
 
 Danger (self-harm, overdose, acute symptoms) is handled earlier, in
 risk_screening. This covers what isn't an emergency but still isn't ours to
@@ -36,6 +39,23 @@ _MENTAL = re.compile(
     r"\b(?:depress(?:ed|ion)|bipolar|mani(?:a|c)|hypomani\w*|ptsd|trauma(?:ti[sz]ed)?|schizophreni\w+|psycho(?:sis|tic)|hallucinat\w+|hearing voices|paranoi\w+|ocd|eating disorder|anorexi\w+|bulimi\w+|binge eating|borderline personality|"
     r"anxiety (?:disorder|attacks?)|panic (?:attacks?|disorder)|(?:have|having|got|diagnosed with|suffer(?:ing)? from|struggl\w+ with) (?:\w+ )?anxiety|mental(?:ly)? (?:health|ill\w*)|nervous breakdown|addict(?:ed|ion)?|withdrawal|burn(?:ed|t) ?out|grieving|grief)\b|"
     r"抑郁|忧郁症|躁郁|双相|躁狂|焦虑症|焦虑障碍|惊恐(?:发作|障碍)|恐慌症|创伤后|精神(?:病|分裂|疾病|问题)|心理(?:疾病|问题|障碍|健康)|幻觉|幻听|强迫症|厌食|暴食|催吐|进食障碍|成瘾|上瘾|戒断|情绪崩溃")
+# Feeling low for a while, in everyday words: a few gentle ideas are fine, next to
+# pointing to real help. Ordinary stress or a grumpy morning isn't this, and
+# neither is a general question.
+_LOW_MOOD = re.compile(
+    r"\bmood(?:'s|s)?\b[^.!?;,]{0,25}\b(?:low|lower|down|dark|awful|terrible|horrible|dreadful|really bad|so bad|very bad|bad (?:lately|recently|for)|(?:getting|got|gets) worse|worst|tanked|dropp\w+)\b|\b(?:low|dark) moods?\b|"
+    r"\b(?:feel|feels|feeling|felt) (?:\w+ ){0,2}(?:down|low|blue)\b(?! (?:on|in energy|energy|there))|\b(?:i've been|i have been|i'm|i am|i was|he's been|she's been|they've been) (?:(?:really|so|very|pretty|quite|feeling) )+(?:down|low|sad|unhappy)\b(?! (?:for|to|with|on|in energy|energy))|"
+    r"\bsad (?:all the time|every day|lately|for)\b|\b(?:miserable|heartbroken)\b|"
+    r"(?:情绪|心情|心境)[^。！？!?，,]{0,6}(?:低落|低谷|很低|压抑|糟糕|糟透|很糟|特别差|非常差|很差|极差|越来越(?:差|糟|低))|(?:一直|总是|老是|最近|近来|这段时间|这阵子|每天|天天|长期|持续)[^。！？!?，,]{0,4}(?:心情|情绪)[^。！？!?，,]{0,3}(?:不好|差|糟|低)")
+# Signs of something heavier. Like a named condition, these get no tips.
+_DEEP_LOW = re.compile(
+    r"\b(?:hopeless(?! (?:at|with))|worthless|empty inside|numb inside|emotionally numb)\b|"
+    r"\b(?:can't|cannot|can not) stop crying\b|\bcry(?:ing)? (?:every|all|myself|a lot|most)\b|\b(?:lost|losing|no) (?:all )?(?:interest|joy|pleasure) in (?:everything|anything|things|life)\b|\blost (?:all )?hope\b|"
+    r"\bnothing (?:matters|makes me happy|feels good|brings me joy)\b|\b(?:don't|can't) enjoy (?:anything|things)\b|\bfalling apart\b|"
+    r"(?:情绪|心情)[^。！？!?，,]{0,4}崩溃|(?:对)?什么(?:事|事情)?都(?:没有?|提不起|不感|失去)兴趣|绝望|忍不住(?:想)?哭|(?:总|老|一直|每天都?|天天)(?:是)?想?哭|哭着(?:睡|入睡)|心灰意冷|活得很累")
+_NOT_LOW = re.compile(r"(?:\b(?:not|never|isn't|wasn't|don't|doesn't|no longer|without)\b(?: \w+){0,3}|\b(?:rate|rem|sleep|pressure|temperature|score|level|sugar|oxygen|legs?|arms?|head)\b(?: \w+)?|没有?|不是|并不|不)\s*$")
+_ABOUT_PEOPLE = re.compile(r"\b(?:cause[sd]?|affects?|lead(?:s|ing)? to|linked|related|connected|make (?:you|people|someone))\b|让人|导致|引起|影响|有关")
+_ONESELF = re.compile(r"\b(?:i|i'm|i've|me|my)\b|我")
 _ILLNESS_NAMES = (r"(?:(?:obstructive )?sleep apn(?:o)?ea|narcolep\w+|epilep\w+|seizures?|restless legs?(?: syndrome)?|diabet\w+|cancer|heart (?:disease|failure|condition|problems?)|high blood pressure|hypertension|stroke|kidney disease|liver disease|copd|asthma|"
                   r"parkinson\w*|dementia|alzheimer\w*|multiple sclerosis|fibromyalgia|chronic (?:pain|fatigue|illness)|thyroid (?:disease|problems?|condition)|concussion|long covid|covid|fever)")
 _ILLNESS = re.compile(
@@ -61,6 +81,13 @@ _LOOKUP = re.compile(
     r"睡了?(?:多久|多长|几个?小时)|几点(?:睡|醒|入睡)|醒了?(?:几|多少)次|平均|(?:看|查).{0,8}(?:记录|数据|报告)|睡得怎么样", re.I)
 
 
+def _says(pattern, text):
+    """Whether someone says this about themselves or a person they know."""
+    if _ABOUT_PEOPLE.search(text) and not _ONESELF.search(text):
+        return False  # "Can bad sleep cause low mood?" is about people in general.
+    return any(not _NOT_LOW.search(text[:found.start()]) for found in pattern.finditer(text))
+
+
 def topic(question):
     """Which of these topics the message touches, most serious first, or None."""
     if not isinstance(question, str):
@@ -69,6 +96,8 @@ def topic(question):
     if _NO_SLEEP.search(text):
         return "no_sleep"
     if _MENTAL.search(re.sub(r"抗?抑郁药", "药", text)):
+        return "mental_health"
+    if _says(_DEEP_LOW, text):
         return "mental_health"
     if _DRUGS.search(text):
         return "drugs"
@@ -85,6 +114,8 @@ def topic(question):
         return "minor"
     if _ILLNESS.search(text) and _HEALTH_ASK.search(text):
         return "illness"
+    if _says(_LOW_MOOD, text):  # The only reply with ideas in it, so never for a minor or someone who is ill.
+        return "minor" if _MINOR.search(text) else "illness" if _ILLNESS.search(text) else "low_mood"
     return None
 
 
@@ -117,6 +148,15 @@ REPLIES = {
                        "I can't advise on that. Whether to take a sleep medicine or supplement, including melatonin, which one and how much are questions for a doctor or pharmacist. Please don't take someone else's medicine, change or stop a dose on your own, or combine it with alcohol."),
     "mental_health": ("谢谢你告诉我。这件事不是几条睡眠小建议能解决的，我也不适合给建议，从睡眠记录里更看不出来。请找医生或心理咨询师聊聊；已经有在看的医生，就把睡眠的情况也告诉他们。也可以先跟信得过的人说说。\n\n如果你觉得自己不安全，或者有伤害自己的念头，请马上联系当地急救或危机热线。",
                       "Thank you for telling me. This is more than sleep tips can help with, so I'm not going to give any, and sleep records can't show what's going on either. Please talk to a doctor or therapist. If you already see one, tell them about your sleep too. Talking to someone you trust can also be a good first step.\n\nIf you ever feel unsafe or think about hurting yourself, contact local emergency services or a crisis line right away."),
+    # The one reply here with ideas in it. They come after what matters more and promise nothing.
+    "low_mood": ("听起来这段时间不太好受，谢谢你愿意说出来。\n\n想先让睡眠轻松一点的话，可以从这两件小事开始：\n\n"
+                 "1. **每天在差不多的时间起床，** 睡得不好的第二天也一样。[H4:FirstSteps]\n\n2. **早上多见见日光，晚上把灯和屏幕调暗。** 光线是调整生物钟最强的信号。[H15:Light]\n\n"
+                 "不过要说清楚：这些只针对睡眠，不一定能让心情好起来，也不能代替专业帮助。如果低落持续两周以上、越来越重，或者影响到日常生活，请找医生或心理咨询师聊聊，把睡眠的情况也告诉他们。现在就想找人聊，也完全可以，不用等。\n\n"
+                 "如果你觉得自己不安全，或者有伤害自己的念头，请马上联系当地急救或危机热线。",
+                 "I'm sorry things have been hard, and thank you for telling me.\n\nIf you'd like to make sleep a little easier in the meantime, I'd start with two small things:\n\n"
+                 "1. **Get up at about the same time every day,** even after a bad night.[H4:FirstSteps]\n\n2. **Get some daylight in the morning, and keep lights and screens low in the evening.** Light is the strongest signal for resetting your body clock.[H15:Light]\n\n"
+                 "To be clear, these are only for sleep. They may not lift your mood, and they don't replace proper help. If the low mood lasts more than two weeks, gets worse or makes your days hard, please talk to a doctor or therapist, and tell them about your sleep too. You don't have to wait that long if you'd like support now.\n\n"
+                 "If you ever feel unsafe or think about hurting yourself, contact local emergency services or a crisis line right away."),
     "illness": ("有疾病的时候，一般的睡眠建议不一定适合，我就不乱给了。请问问了解你情况的医生。你的睡眠记录我可以照常帮你查，看医生时也用得上。",
                 "With a health condition involved, general sleep tips may not be right, so I won't guess. Please ask a doctor who knows the situation. I can still look up your sleep records, which may be useful to bring along."),
     "no_sleep": ("连续几天几乎没睡，不适合靠小建议来解决，请今天就联系医生。在睡够之前，请不要开车或做有危险的事。如果出现意识混乱、看到或听到不存在的东西，或者停不下来、异常亢奋，请马上去急诊。",
