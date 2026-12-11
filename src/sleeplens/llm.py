@@ -1,4 +1,4 @@
-"""DeepSeek model adapter for the official or selected ChatAnywhere endpoint."""
+"""OpenAI model adapter with bounded requests and safe public errors."""
 
 import json
 import queue
@@ -14,6 +14,7 @@ from openai import (
     OpenAI,
     RateLimitError,
 )
+from openai.types.chat import ChatCompletion
 
 from sleeplens.config import Settings
 from sleeplens.request_budget import BudgetError, RequestBudget
@@ -27,11 +28,55 @@ class ModelNotConfigured(ModelError):
     """No API key on this server, so every model answer will fail until one is set."""
 
 
-class DeepSeekClient:
+def _response_input(messages):
+    """Replay the app's conversation as stateless Responses API items."""
+    items = []
+    for message in messages:
+        if message["role"] == "tool":
+            items.append({"type": "function_call_output", "call_id": message["tool_call_id"],
+                          "output": message["content"]})
+            continue
+        if message.get("content"):
+            items.append({"role": message["role"], "content": message["content"]})
+        for call in message.get("tool_calls") or []:
+            items.append({"type": "function_call", "call_id": call["id"],
+                          "name": call["function"]["name"], "arguments": call["function"]["arguments"]})
+    return items
+
+
+def _completion(response):
+    """Keep the agent's existing message and usage interface at this boundary."""
+    if response.status not in {"completed", "incomplete"}:
+        raise ModelError("OpenAI 未完成本次响应；本次未自动重试。")
+    content, calls = [], []
+    for item in response.output:
+        if item.type == "function_call":
+            calls.append({"id": item.call_id, "type": "function",
+                          "function": {"name": item.name, "arguments": item.arguments}})
+        elif item.type == "message":
+            for part in item.content:
+                if part.type == "output_text":
+                    content.append(part.text)
+                elif part.type == "refusal":
+                    content.append(part.refusal)
+    message = {"role": "assistant", "content": "\n".join(content) or None}
+    if calls:
+        message["tool_calls"] = calls
+    usage = response.usage
+    return ChatCompletion(
+        id=response.id, object="chat.completion", created=int(response.created_at), model=response.model,
+        choices=[{"index": 0, "message": message,
+                  "finish_reason": "length" if response.status == "incomplete" else "tool_calls" if calls else "stop"}],
+        usage={"prompt_tokens": usage.input_tokens, "completion_tokens": usage.output_tokens,
+               "total_tokens": usage.total_tokens} if usage else None,
+    )
+
+
+class OpenAIClient:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._budget = RequestBudget(settings.budget_db, request_limit=settings.request_limit, max_concurrent=settings.max_concurrent)
-        # No implicit retries: keep this first paid verification bounded.
+        # No implicit retries: keep model spending bounded.
         self.client = OpenAI(
             api_key=settings.api_key,
             base_url=settings.base_url,
@@ -65,13 +110,14 @@ class DeepSeekClient:
                 if expired.is_set() or time.monotonic() >= deadline:
                     status = "not_sent_deadline"
                     return
-                tool_options = {"tools": tools, "tool_choice": "auto"} if tools else {}
-                response = self.client.chat.completions.create(
-                    model=self.settings.model, messages=messages, **tool_options,
-                    max_tokens=1200, temperature=0, timeout=max(.001, deadline-time.monotonic()),
-                    extra_body={"thinking": {"type": "disabled"}})
+                tool_options = {"tools": [{"type": "function", **tool["function"], "strict": False}
+                                          for tool in tools], "tool_choice": "auto"} if tools else {}
+                response = self.client.responses.create(
+                    model=self.settings.model, input=_response_input(messages), **tool_options,
+                    max_output_tokens=1200, reasoning={"effort": "none"},
+                    store=False, timeout=max(.001, deadline-time.monotonic()))
                 status = "completed_after_timeout" if expired.is_set() else "completed"
-                outcome = (True, response)
+                outcome = (True, _completion(response))
             except Exception as exc:
                 outcome = (False, exc)
             finally:
@@ -91,21 +137,23 @@ class DeepSeekClient:
                 return value
             raise value
         except AuthenticationError:
-            raise ModelError("DeepSeek 认证失败，请在本地检查 API key。") from None
+            raise ModelError("OpenAI 认证失败，请在本地检查 OPENAI_API_KEY。") from None
         except RateLimitError:
-            raise ModelError("DeepSeek 请求限流（429），请稍后重试。") from None
+            raise ModelError("OpenAI 请求受限（429），请检查项目额度、账单或稍后重试。") from None
         except APITimeoutError:
-            raise ModelError("DeepSeek 请求超时；本次未自动重试。") from None
+            raise ModelError("OpenAI 请求超时；本次未自动重试。") from None
         except APIConnectionError:
-            raise ModelError("无法连接 DeepSeek，请检查网络。") from None
+            raise ModelError("无法连接 OpenAI，请检查网络。") from None
         except APIStatusError as exc:
             if exc.status_code == 402:
                 raise ModelError("模型服务余额不足，请检查当前平台账户余额。") from None
             if exc.status_code == 403:
                 raise ModelError("当前平台拒绝访问（403），请检查该密钥的模型权限及额度。") from None
-            raise ModelError(f"DeepSeek 返回 HTTP {exc.status_code}；本次未自动重试。") from None
+            if exc.status_code == 404:
+                raise ModelError("OpenAI 模型不存在或当前项目无权使用，请检查 OPENAI_MODEL 和项目模型权限。") from None
+            raise ModelError(f"OpenAI 返回 HTTP {exc.status_code}；本次未自动重试。") from None
         except APIError:
-            raise ModelError("DeepSeek 响应无法正常解析；本轮验证未通过。") from None
+            raise ModelError("OpenAI 响应无法正常解析；本轮验证未通过。") from None
         except ModelError:
             raise
         except Exception:

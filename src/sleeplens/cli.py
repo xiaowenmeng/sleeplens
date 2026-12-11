@@ -8,7 +8,7 @@ from sleeplens import __version__
 from sleeplens.agent import ChatSession
 from sleeplens.analysis import analyze_sleep
 from sleeplens.config import ConfigError, load_settings
-from sleeplens.llm import DeepSeekClient, ModelError
+from sleeplens.llm import OpenAIClient, ModelError
 from sleeplens.presentation import format_analysis
 from sleeplens.knowledge import load_knowledge
 from sleeplens.telemetry import redact, save_turn
@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
             })
             return 0
         if not settings.has_api_key:
-            raise ConfigError("尚未配置 DEEPSEEK_API_KEY。请在项目 .env 中本地填写，勿发到聊天。")
-        client = DeepSeekClient(settings)
+            raise ConfigError("尚未配置 OPENAI_API_KEY。请在项目 .env 中本地填写，勿发到聊天。")
+        client = OpenAIClient(settings)
         try:
             if args.command in {"ask", "chat"}:
                 session = ChatSession(client)

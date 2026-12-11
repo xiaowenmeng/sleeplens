@@ -14,9 +14,9 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class Settings:
     api_key: str = field(repr=False)
-    model: str = "deepseek-flash"
+    model: str = "gpt-6.1-terra"
     timeout_seconds: float = 30.0
-    base_url: str = "https://api.deepseek.com"
+    base_url: str = "https://api.openai.com/v1"
     budget_db: Path = Path(".state/llm-usage.sqlite3")
     request_limit: int = 200
     max_concurrent: int = 2
@@ -31,23 +31,22 @@ def load_settings(env_path: Path | None = None) -> Settings:
     # Read only the explicitly selected file or .env in the current project dir.
     # Environment variables take priority; do not search parent directories.
     load_dotenv(dotenv_path=env_path or Path.cwd() / ".env", override=False)
-    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
     if key.lower() in {"your_api_key", "your-api-key", "your-api-key-here", "sk-..."}:
         key = ""
-    model = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash").strip()
+    model = os.environ.get("OPENAI_MODEL", "gpt-6.1-terra").strip()
     if not model:
-        raise ConfigError("DEEPSEEK_MODEL 不能为空。")
-    base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").strip().rstrip("/")
-    # These are the two endpoints explicitly selected for this project so far.
-    # Reject full completion paths, embedded credentials and unintended hosts.
-    if base_url not in {"https://api.deepseek.com", "https://api.chatanywhere.tech/v1"}:
-        raise ConfigError("DEEPSEEK_BASE_URL 请填写官网地址或 https://api.chatanywhere.tech/v1，勿附加 /chat/completions。")
+        raise ConfigError("OPENAI_MODEL 不能为空。")
+    base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    # Send the group credential only to the official OpenAI endpoint.
+    if base_url != "https://api.openai.com/v1":
+        raise ConfigError("OPENAI_BASE_URL 请填写 https://api.openai.com/v1，勿使用代理或附加 /chat/completions。")
     try:
-        timeout = float(os.environ.get("DEEPSEEK_TIMEOUT_SECONDS", "30"))
+        timeout = float(os.environ.get("OPENAI_TIMEOUT_SECONDS", "30"))
     except ValueError:
-        raise ConfigError("DEEPSEEK_TIMEOUT_SECONDS 必须是5–30之间的数字。") from None
+        raise ConfigError("OPENAI_TIMEOUT_SECONDS 必须是5–30之间的数字。") from None
     if not 5 <= timeout <= 30:
-        raise ConfigError("DEEPSEEK_TIMEOUT_SECONDS 必须在5–30之间。")
+        raise ConfigError("OPENAI_TIMEOUT_SECONDS 必须在5–30之间。")
     try:
         limit = int(os.environ.get("SLEEPLENS_REQUEST_LIMIT", "200"))
         concurrent = int(os.environ.get("SLEEPLENS_MAX_CONCURRENT", "2"))

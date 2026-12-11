@@ -20,7 +20,11 @@ python3 -m venv .venv
 [ -f .env ] || cp .env.example .env
 ```
 
-在 `.env` 中填写自己的 API 密钥，并确认接口地址和模型名称与账号权限一致。已有 `.env` 时跳过复制，避免覆盖本地配置。
+在本地 `.env` 中填写 `OPENAI_API_KEY`，或通过环境变量提供。默认使用官方接口 `https://api.openai.com/v1` 和 `gpt-6.1-terra`；旧的 `DEEPSEEK_*` 配置不再读取。已有 `.env` 时跳过复制，避免覆盖本地配置。密钥不要写入源码、notebook 单元格、报告或幻灯片，也不要提交到 Git。
+
+默认模型支持工具调用，适合基于记录和知识库的双语问答。通过 Responses API 调用（Terra 的工具调用需要此接口），使用 `reasoning.effort=none`、`store=false`、每次最多 1200 个输出 token，不自动重试；保留每轮最多 3 次模型请求及现有额度与并发限制。按 [OpenAI 官方定价](https://developers.openai.com/api/docs/models/gpt-6.1-terra)（2026-12-11 查阅），每百万输入 token 为 $1.00、输出 token 为 $5.00；例如单次 5000 输入加 500 输出 token 约 $0.0075。实际请求包含系统提示词、工具说明、记录、资料和历史，可能超过此示例；多轮查询与重写会另计。模型仍需在所用 OpenAI 项目中开放权限。
+
+组内 Colab notebook 按课程要求从 Colab Secrets 的 `OPENAI_API_KEY` 读取，再在运行时提供给环境变量；不要把密钥写进 notebook。老师提供的课程密钥注明有效至 2027-01-25，届时需更换可用密钥。
 
 启动网页：
 
@@ -147,9 +151,9 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 在线版本部署在 Streamlit Community Cloud，入口文件为 `app.py`，依赖由 `requirements.txt` 安装。配置写在应用的 **Settings → Secrets** 中，不要提交到仓库；顶层的 secrets 会作为环境变量提供给应用，与本地 `.env` 使用相同的名称：
 
 ```toml
-DEEPSEEK_API_KEY = "..."
-DEEPSEEK_BASE_URL = "https://api.chatanywhere.tech/v1"
-DEEPSEEK_MODEL = "deepseek-v4-flash"
+OPENAI_API_KEY = "..."
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+OPENAI_MODEL = "gpt-6.1-terra"
 SLEEPLENS_SHARE_MODE = "1"
 SLEEPLENS_SHARE_PASSWORD = "至少12个字符的访问密码"
 SLEEPLENS_SHARE_LOG_DAYS = "7"

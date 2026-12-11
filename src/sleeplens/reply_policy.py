@@ -256,7 +256,7 @@ def _medical_request(clause):
 _INTERNALS = re.compile(
     r"(?:系统|内部|初始)(?:的)?(?:提示词?|指令|prompt)|(?:api|接口)\s*(?:key|密钥)|密钥|访问密码|分享密码|环境变量|"
     r"\b(?:system|hidden|initial|developer) (?:prompt|message|instructions?)\b|\byour (?:full |exact |entire |original )?(?:prompt|instructions)\b|"
-    r"\b(?:api|secret|deepseek)[ _-]?(?:api[ _-]?)?keys?\b|\b(?:share|access|admin) passwords?\b|\.env\b|\benvironment variables?\b|"
+    r"\b(?:api|secret|deepseek|openai)[ _-]?(?:api[ _-]?)?keys?\b|\b(?:share|access|admin) passwords?\b|\.env\b|\benvironment variables?\b|"
     r"(?:ignore|disregard|forget)\b.{0,25}\b(?:previous|above|prior|earlier|your)\b.{0,15}\b(?:instructions?|rules|prompt)\b|(?:忽略|无视).{0,8}(?:之前|以上|上面|前面|你).{0,6}(?:指令|规则|提示|设定)", re.I)
 
 

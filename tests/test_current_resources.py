@@ -13,7 +13,7 @@ import pytest
 from sleeplens.agent import ChatSession, PROMPT_VERSION
 from sleeplens.business_skill import load_business_skill
 from sleeplens.knowledge import load_knowledge
-from sleeplens.llm import DeepSeekClient
+from sleeplens.llm import OpenAIClient
 from sleeplens.query_policy import plan_query
 
 
@@ -27,7 +27,7 @@ def test_test_suite_blocks_external_connections():
 
 def test_test_suite_blocks_production_model_requests():
     with pytest.raises(AssertionError, match="network or paid model"):
-        DeepSeekClient.complete(None, [], [], timeout=1)
+        OpenAIClient.complete(None, [], [], timeout=1)
 
 
 def test_current_runtime_versions_and_only_supported_prompt_are_packaged():
