@@ -165,10 +165,40 @@ def test_a_named_sample_profile_is_not_the_visitor_and_back_again(session, quest
     assert "you slept 8 hours" in said(view, "And how long did I sleep last night?")
 
 
-def test_my_sleep_means_mine_even_while_viewing_a_sample_profile(session):
+@pytest.mark.parametrize("question", ["How long did I sleep last night?", "我昨晚睡了多久？"])
+def test_i_is_the_profile_chosen_on_the_page(session, question):
+    """Choosing P01 after filling in records must really switch to P01, and back."""
     view = session(filled(night(0)))
+    mine = said(view, question)
     view.apply_selection("P01", (TODAY - timedelta(days=6)).isoformat(), False)
-    assert "you slept 8 hours" in said(view, "How long did I sleep last night?")
+    view.reset_chat()
+    theirs = said(view, question)
+    assert ("8 hours" in mine or "8小时" in mine) and "8 hours" not in theirs and "8小时" not in theirs
+    assert view.turns[-1]["tool_events"][-1]["result"]["profile_id"] == "P01"
+    assert "8 hours" in said(view, "How long did I sleep last night in the records I entered?")  # Still there when asked for.
+    view.apply_selection("ME", (TODAY - timedelta(days=6)).isoformat(), False)
+    assert said(view, question) == mine
+
+
+def test_a_question_never_changes_what_was_chosen_on_the_page(session):
+    view = session(OwnRecords())
+    chosen = dict(view.selection)
+    said(view, "How long did P02 sleep last night?")
+    said(view, f"How did P03 sleep on {(TODAY - timedelta(days=5)).isoformat()}?")
+    assert view.selection == chosen
+    for question in ("Did I sleep more this week than last week?", "我这周睡得怎么样？", "How many times did I wake up last night?"):
+        view.send(question)
+        looked_up = [event["result"]["profile_id"] for event in view.turns[-1]["tool_events"] if "current" in event["result"]]
+        assert set(looked_up) <= {"P01"}, question
+        fresh = session(OwnRecords())
+        assert view.turns[-1]["answer"].split(".")[0].split("。")[1 if "。" in question else 0] in fresh.send(question)["answer"], question
+
+
+def test_is_that_normal_keeps_the_person_just_asked_about(session):
+    view = session(OwnRecords())
+    said(view, "How did P03 sleep last night?")
+    answer = said(view, "is that normal?")
+    assert "you slept" not in answer.lower() and "P03" in answer
 
 
 def test_comparing_yourself_with_a_sample_profile_uses_both_records(session):
@@ -225,15 +255,14 @@ def test_habits_and_lookups_are_not_mistaken_for_editing(question):
     assert application_dialogue_kind(question) != "record_entry"
 
 
-def test_first_person_only_changes_meaning_once_records_exist():
+def test_first_person_follows_the_page():
     page = {"profile_id": "P01", "start_date": "2026-11-20", "end_date": "2026-11-26", "compare_previous": False}
     assert not names_own_records("How did I sleep?")
     assert plan_query("How long did I sleep last night?", today=TODAY, selected_query=page).profile_id is None
     assert plan_query("Show my own records for last night", today=TODAY, selected_query=page).profile_id == "ME"
-    with own_records.using(filled(night())):
-        assert plan_query("How long did I sleep last night?", today=TODAY, selected_query=page).profile_id == "ME"
-        shown = plan_query("What was the average this week?", today=TODAY, selected_query=page)
-        assert shown.profile_id is None and shown.subject == "P01"
+    with own_records.using(filled(night())), own_records.speaking_as("P01"):
+        assert plan_query("How long did I sleep last night?", today=TODAY, selected_query=page).profile_id is None
+        assert plan_query("我自己填的记录昨晚睡了多久", today=TODAY, selected_query=page).profile_id == "ME"
 
 
 # --- the page -----------------------------------------------------------------

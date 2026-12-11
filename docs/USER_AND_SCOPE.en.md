@@ -55,7 +55,7 @@ The fictional brand's product team. The brand covers development, running and co
 
 ### Data covered
 
-- **Profiles:** P01 to P05 are fictional, do not represent real people, and are view-only. My records holds the nights a user fills in.
+- **Profiles:** P01 to P05 are fictional, do not represent real people, and are view-only. My records holds the nights a user fills in. "I" in a question means the profile chosen in the sidebar.
 - **My records:** The times of falling asleep and waking up are required. Sleep stages are optional. Nights can be typed in, or uploaded from a file exported by a watch or health app (CSV, TXT, TSV, JSON, Apple Health XML or ZIP) and checked in a preview before saving. The export formats follow published descriptions and have not yet been tested with real exports. Dates are not limited to the last 14 days. Anything not filled in is reported as missing, never estimated.
 - **About the user (optional):** Age, weight and days of exercise a week. They help general advice fit; SleepLens never judges weight or calculates BMI.
 - **Dates:** The 14 most recent waking dates up to today, in Berlin time. "Last night" means the sleep that ended this morning.

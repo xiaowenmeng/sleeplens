@@ -67,6 +67,7 @@ _VAGUE_JUDGMENT = re.compile(
 _NEXT_MEASURE = re.compile(
     r"^\s*(?:and |what about |how about |how (?:many|much|long) )(?!.*\b(?:should|need|normal|enough|people|adults?|mean|is|are|can|better|last|this|week|today|yesterday|night)\b).{3,45}$|"
     r"^\s*(?:那|还有)?(?!.*(?:应该|需要|正常|一般|人|什么|意思|怎么|昨|今|周|天)).{1,10}(?:呢|几次|几点|多久|多少)" + _END, re.I)
+_NEXT_PERSON = re.compile(r"\W*(?:(?:and|so|then|ok(?:ay)?|but) )*(?:(?:what|how) about )?(?:me|mine|myself|(?P<en>p0[1-5]))(?: then| too)?\W*|\W*那?(?:么)?(?:我|(?P<zh>p0[1-5]))(?:自己)?(?:的)?呢\W*", re.I)
 # "If not deep sleep, then what?", "what's the rest?", "剩下的是什么？"
 _STAGES = ("deep", "light", "rem")
 _THE_REST = re.compile(
@@ -76,6 +77,20 @@ _THE_REST = re.compile(
     r"^\s*(?:(?:so|and|then|ok|okay),? )*(?:what else(?: (?:is|was) (?:there|it|in it|that))?|(?:and )?the (?:rest|others?|other stages?))(?: then)?" + _END + "|"
     r"(?:不是|除了|非)(?:深睡|浅睡|rem|快速眼动)(?:眠|睡眠)?(?:的)?(?:之外|以外)?.{0,6}(?:什么|啥|哪|呢|多少)|"
     r"^\s*(?:那|那么|所以)?(?:剩下|其余|其他|其它|余下|另外)(?:的)?(?:时间|部分|阶段|睡眠|分钟|时候)?(?:的)?(?:呢|是什么|是啥|都是什么|都是啥|算什么|在干(?:什么|嘛)|是多少|是哪些|有哪些)" + _END, re.I)
+_LEANS_ON_EARLIER = re.compile(
+    r"^\s*(?:and|but|so|or|then|also|what about|how about|ok(?:ay)?|no|yes|yeah|sure|why(?: not)?\W*$)\b|"
+    r"\b(?:it|its|that|those|these|them|they|he|she|him|her|one|ones|same|again|else|instead|other|others|earlier|previous(?!ly)(?! week)|above|you (?:said|mentioned|told|suggested|gave)|your (?:answer|advice|suggestion)|"
+    r"first|second|third|tip|mean by)\b|\bthis\b(?! (?:week|month|morning|year))|"
+    r"^\s*(?:那|所以|但|可是|还有|另外|然后|为什么\W*$)|这(?!周|星期|礼拜|几天|几晚|两周|个月|段时间)|那|它|他|她|刚才|刚刚|之前|前面|上面|你(?:说|讲|提|建议)|继续|其他|别的|第[一二三123]|再|呢\W*$", re.I)
+_TOPIC = re.compile(r"sle(?:ep|pt)|awake|\bw(?:ake|oke|aking)\b|\bnights?\b|\bbed|nap|insomnia|\brem\b|caffeine|coffee|tired|睡|醒|失眠|咖啡|困|熬夜|午觉|rem", re.I)
+
+
+def stands_alone(question):
+    """Whether a question makes sense to someone who has not read the conversation."""
+    enough = len(re.findall(r"[a-z']+", question.lower())) >= 4 or len(re.findall(r"[\u3400-\u9fff]", question)) >= 5
+    return bool(enough and _TOPIC.search(question) and not _LEANS_ON_EARLIER.search(question))
+
+
 _MEASURE_NAMES = {
     "wake_time": ("醒来时间", "wake-up time"), "sleep_onset": ("入睡时间", "sleep onset"), "awakenings": ("夜醒次数", "awakenings"),
     "awake": ("夜里清醒时间", "time awake"), "deep": ("深睡", "deep sleep"), "light": ("浅睡", "light sleep"),
@@ -125,8 +140,8 @@ def _owner(profile, language):
     return profile if profile != OWN_PROFILE_ID else "你自己" if language == "Chinese" else "your own record"
 
 
-def _person(record, language):
-    return record["profile_id"] if record["profile_id"] != OWN_PROFILE_ID else "你" if language == "Chinese" else "you"
+def _person(record, language, you=OWN_PROFILE_ID):
+    return record["profile_id"] if record["profile_id"] != you else "你" if language == "Chinese" else "you"
 
 
 def _when(start, end, today, language):
@@ -181,22 +196,50 @@ class ConversationMemory:
 
     @staticmethod
     def _about_someone_else(entry):
-        # Once a visitor has their own records, a demo profile is never "my".
-        return bool(_PROFILE.search(entry.meaning or entry.question) or (own_records.active() and entry.profile != OWN_PROFILE_ID))
+        # "My" is the profile chosen on the page; anyone else is named.
+        you = own_records.speaker()
+        return bool(_PROFILE.search(entry.meaning or entry.question) or (you and entry.profile != you))
+
+    @classmethod
+    def _whose(cls, entry, zh):
+        """"P03's", "my", or "my own records'" when a sample profile is chosen on the page."""
+        if entry.profile == OWN_PROFILE_ID and own_records.speaker() != OWN_PROFILE_ID:
+            return "我自己的记录里" if zh else "my own records'"
+        if cls._about_someone_else(entry):
+            return f"{entry.profile}的" if zh else f"{entry.profile}'s"
+        return "我的" if zh else "my"
 
     def spell_out(self, question):
         """Say what "that" is, when "is that normal?" follows one measure."""
         entry = next(iter(self._answers()), None)
         if not entry or not entry.record:
             return question
+        if other := _NEXT_PERSON.fullmatch(question):
+            measure = _measure(entry.meaning or entry.question)
+            # "And me?", "P03呢": the same thing for someone else.
+            _, start, end = entry.scope
+            name = other["en"] or other["zh"]
+            zh, who = bool(re.search(r"[\u4e00-\u9fff]", question)), name.upper() if name else None
+            if measure in {None, "duration"}:
+                if zh:
+                    when = start if start == end else f"{start}至{end}"
+                    return f"{who or '我'} {when} {'睡了多久' if measure else '睡得怎么样'}？"
+                when = f"on {start}" if start == end else f"from {start} to {end}"
+                return f"How {'long ' if measure else ''}did {who or 'I'} sleep {when}?"
+            if zh:
+                return f"{start if start == end else f'{start}至{end}'} {name.upper() + '的' if name else '我的'}{_MEASURE_NAMES[measure][0]}是多少？"
+            when = f"on {start}" if start == end else f"from {start} to {end}"
+            return f"Show {name.upper() + chr(39) + 's' if name else 'my'} {_MEASURE_NAMES[measure][1]} {when}."
         if _NEXT_MEASURE.search(question) and _measure(question) and not _PROFILE.search(question):
             _, start, end = entry.scope
             theirs = self._about_someone_else(entry)
+            if theirs and re.search(r"我|\b(?:i|my)\b", question, re.I):
+                return question  # "How much deep sleep did I get?" after a question about P03 is about "I".
             label = _MEASURE_NAMES[_measure(question)]
             if re.search(r"[\u4e00-\u9fff]", question):
-                return f"{start if start == end else f'{start}至{end}'} {entry.profile + '的' if theirs else '我的'}{label[0]}是多少？"
+                return f"{start if start == end else f'{start}至{end}'} {self._whose(entry, True)}{label[0]}是多少？"
             when = f"on {start}" if start == end else f"from {start} to {end}"
-            return f"Show {entry.profile + chr(39) + 's' if theirs else 'my'} {label[1]} {when}."
+            return f"Show {self._whose(entry, False)} {label[1]} {when}."
         if not _VAGUE_JUDGMENT.search(question):
             return question
         named = [name for name, pattern in _MEASURES.items() if re.search(pattern, entry.meaning or entry.question, re.I)]
@@ -204,8 +247,7 @@ class ConversationMemory:
             return question
         zh = bool(re.search(r"[\u4e00-\u9fff]", question))
         label = _MEASURE_NAMES[named[0]][0 if zh else 1]
-        theirs = self._about_someone_else(entry)
-        owner = (f"{entry.profile}的" if zh else f"{entry.profile}'s ") if theirs else "我的" if zh else "my "
+        owner = self._whose(entry, zh) + ("" if zh else " ")
         _, start, end = entry.scope
         when = (start if start == end else f"{start}至{end}") if zh else (f"on {start}" if start == end else f"from {start} to {end}")
         # One sentence, so it is read like any question that names its measure.
@@ -241,12 +283,16 @@ class ConversationMemory:
         known, rest = ([_MEASURE_NAMES[name][0 if zh else 1] for name in group] for group in (sorted(named), others))
         if zh:
             when = start if start == end else f"{start}至{end}"
-            return (f"{when} {entry.profile + '的' if theirs else '我的'}{'和'.join(rest)}是多少？",
+            return (f"{when} {self._whose(entry, True)}{'和'.join(rest)}是多少？",
                     f"睡着的时间里，除了{'和'.join(known)}，就是{'和'.join(rest)}。")
         when = f"on {start}" if start == end else f"from {start} to {end}"
-        return (f"Show {entry.profile + chr(39) + 's' if theirs else 'my'} {' and '.join(rest)} {when}.",
+        return (f"Show {self._whose(entry, False)} {' and '.join(rest)} {when}.",
                 f"While you're asleep, whatever isn't {' or '.join(known)} is {' or '.join(rest)}."
                 if not theirs else f"Any sleep that isn't {' or '.join(known)} is {' or '.join(rest)}.")
+
+    def earlier_questions(self):
+        """What the user said lately, without our replies: enough to honor "my roommate is noisy"."""
+        return [entry.question[:200] for entry in self.entries if not entry.private and not entry.recalled][-5:]
 
     def ledger(self, before_turn):
         """Compact recap of turns the model no longer receives in full."""
@@ -369,6 +415,10 @@ def compare_records(question, records, language, today, *, default=None):
     measure = _measure(question) or default
     if measure is None or re.search(r"\bbetter\b|更好", question, re.I):
         return None  # "Better" needs judgment, not arithmetic.
+    # "You" is the visitor's own record, or else the chosen profile when the question says "I".
+    you = OWN_PROFILE_ID
+    if all(record["profile_id"] != OWN_PROFILE_ID for record in records) and re.search(r"我|\b(?:i|me|my|mine)\b", question, re.I):
+        you = own_records.speaker()
     values = []
     for record in records:
         row = next((row for row in record["daily_records"]["current"] if row["record_date"] == record["period"]["start_date"]), None)
@@ -377,8 +427,8 @@ def compare_records(question, records, language, today, *, default=None):
             if default is None:
                 return None
             night = friendly_date(record["period"]["start_date"], language)
-            return (f"{_person(record, language)}在{night}醒来的那晚没有可用的记录，所以没法比较这两晚。" if zh else
-                    f"There's no usable record of that for {_person(record, language)} on the night ending {night}, so I can't compare the two nights.")
+            return (f"{_person(record, language, you)}在{night}醒来的那晚没有可用的记录，所以没法比较这两晚。" if zh else
+                    f"There's no usable record of that for {_person(record, language, you)} on the night ending {night}, so I can't compare the two nights.")
         values.append((record, value))
     (first, a), (second, b) = values
     same_night = first["period"] == second["period"]
@@ -387,10 +437,10 @@ def compare_records(question, records, language, today, *, default=None):
     def name(record):
         night = friendly_date(record["period"]["start_date"], language)
         if same_night:
-            return _person(record, language)
+            return _person(record, language, you)
         if same_person:
             return f"{night}醒来的那晚" if zh else f"the night ending {night}"
-        return f"{_person(record, language)}（{night}）" if zh else f"{_person(record, language)} ({night})"
+        return f"{_person(record, language, you)}（{night}）" if zh else f"{_person(record, language, you)} ({night})"
 
     def shown(value):
         return f"{value:g} awakening{'' if value == 1 else 's'}" if measure == "awakenings" and not zh else _show(measure, value, language)

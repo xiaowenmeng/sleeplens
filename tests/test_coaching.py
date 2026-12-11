@@ -183,7 +183,7 @@ OTHERS = ["I'm depressed, how can I fall asleep?", "My chest hurts, how do I fal
           "How can I help my dog fall asleep?", "Help, I keep falling asleep at work", "My eczema itches, how can I fall asleep?", "我胸口闷睡不着怎么办", "我抑郁了，睡不着怎么办", "上夜班怎么快点入睡", "喝酒能帮我入睡吗", "我脚抽筋睡不着怎么办",
           "How long did I sleep last night?", "What time did I fall asleep last night?", "How long does it take to fall asleep normally?", "How can I tell when I fell asleep?", "Why do I fall asleep so late?",
           "Did the milk help last night?", "How can my baby fall asleep faster?", "How can I fall asleep while pregnant?", "Should I take melatonin to fall asleep?", "Can I drink chamomile with warfarin?",
-          "Is milk tea okay before bed?", "I've had trouble falling asleep for months, what should I do?", "I keep falling asleep while driving, what can I do?", "How can I sleep better?", "yes", "no", "more",
+          "Is milk tea okay before bed?", "I've had trouble falling asleep for months, what should I do?", "I keep falling asleep while driving, what can I do?", "yes", "no", "more",
           "我昨晚几点睡着的", "我为什么睡这么晚", "褪黑素有用吗", "孩子睡不着怎么办", "我失眠三个月了怎么办", "怀孕睡不着怎么办", "奶茶会影响睡眠吗", "好的"]
 
 

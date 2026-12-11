@@ -183,9 +183,9 @@ def test_missing_knowledge_has_a_next_step_without_fabricated_sources(monkeypatc
     monkeypatch.setattr("sleeplens.agent.dispatch_tool", lambda *a, **k: {"status": "no_results", "passages": []})
     result = ChatSession(Client(call("search_sleep_knowledge", {"query": "uncovered"}),
                                 "建议每天提前90分钟上床。", "建议每天提前90分钟上床。")).ask("这种新饮料如何改善睡眠？")
-    assert result["reply_policy"]["category"] == "knowledge_insufficient"
-    assert "资料还不够" in result["answer"] and "记录" in result["answer"]
-    assert not result["citation_check"]["references"] and "90" not in result["answer"]
+    # It says the drink isn't covered, then offers what is, from real sources.
+    assert "没有足够可靠的资料" in result["answer"] and result["citation_check"]["status"] == "valid"
+    assert "90" not in result["answer"] and "饮料" not in result["answer"]
 
 
 def test_valid_stage_calculation_and_supported_definition_both_survive_partial_answer():

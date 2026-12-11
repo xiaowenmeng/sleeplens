@@ -116,8 +116,7 @@ def test_page_introduces_the_project_and_clicking_an_example_does_not_send(monke
 
 def test_profile_and_language_changes_update_examples_without_duplicate_selectors(monkeypatch, tmp_path):
     app = open_app(monkeypatch, tmp_path)
-    app.selectbox(key="record_profile").set_value("P02")
-    app.button(key="apply_selection").click().run()
+    app.selectbox(key="record_profile").set_value("P02").run()
     app.selectbox(key="ui_language").set_value("中文").run()
     assert not app.exception
     shown = "\n".join(b.value for group in [app.markdown, app.caption] for b in group)
@@ -152,12 +151,13 @@ def test_delayed_range_label_after_language_change_keeps_numeric_days(monkeypatc
     assert type(app.session_state["record_span"]) is int
     assert app.selectbox(key="record_span").value == days
     assert app.checkbox(key="record_compare").disabled == (days != 7)
-    app.date_input(key="record_start").set_value(date(2026, 10, 19))
+    end = app.session_state["dashboard"].record_dates()[1] - timedelta(days=1)
+    app.date_input(key="record_end").set_value(end)
     app.button(key="apply_selection").click().run()
     assert not app.exception
     selection = app.session_state["dashboard"].selection
-    assert selection["start_date"] == "2026-10-19"
-    assert selection["end_date"] == (date(2026, 10, 19) + timedelta(days=days - 1)).isoformat()
+    assert selection["end_date"] == end.isoformat()
+    assert selection["start_date"] == (end - timedelta(days=days - 1)).isoformat()
 
 
 def test_classroom_examples_are_separate_and_have_a_genuinely_absent_date():

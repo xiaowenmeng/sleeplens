@@ -178,7 +178,7 @@ def unrecorded_reply(names, language, *, alone=True):
 
 # --- Profiles and ages -----------------------------------------------------
 
-_NO_PROFILE = re.compile(r"(?<![a-z0-9])p(?!0[123](?!\d))\d{1,3}(?![a-z0-9])", re.I)
+_NO_PROFILE = re.compile(r"(?<![a-z0-9])p(?!0[1-5](?!\d))\d{1,3}(?![a-z0-9])", re.I)
 
 
 def unknown_profile_reply(question, language):

@@ -15,7 +15,7 @@ from sleeplens import about_you, display_data, limits, own_records, sensitive
 from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today, stage_nights
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
-from sleeplens.conversation_memory import ConversationMemory, compare_records, recall_kind
+from sleeplens.conversation_memory import ConversationMemory, compare_records, recall_kind, stands_alone
 from sleeplens.business_skill import SkillLoadError, load_business_skill
 from sleeplens.answer_validation import (
     INTERCEPTION_POLICY_VERSION, QUANTITY, SUMMARY_TOKEN, contradicts_coffee_context,
@@ -93,7 +93,7 @@ def settle_lookup(arguments, plan, selection, question):
 
 # A person or a number of days the planner could not turn into a lookup. The
 # model sees these first, so it can ask or explain instead of getting defaults.
-_UNSETTLED = re.compile(r"(?<![a-z0-9])p(?!0[123](?![0-9]))\d+|(?<!\d)(?!(?:1|7|14)\s*(?:天|晚|days?|nights?))\d+\s*(?:天|晚|days?\b|nights?\b)|\b(?:month|year)s?\b|个月|半年|一年", re.I)
+_UNSETTLED = re.compile(r"(?<![a-z0-9])p(?!0[1-5](?![0-9]))\d+|(?<!\d)(?!(?:1|7|14)\s*(?:天|晚|days?|nights?))\d+\s*(?:天|晚|days?\b|nights?\b)|\b(?:month|year)s?\b|个月|半年|一年", re.I)
 PREFETCH = "application_prefetch"
 
 
@@ -140,6 +140,11 @@ def own_record_hint(result, retained, language):
     if result["answer_validation"].get("fallback") == "measure_judgment" and record.get("profile_age") is None and re.search(r"适用的年龄|an age in that range|one that fits here", result["answer"]):
         return "可以在“我的记录”里填上年龄。" if zh else "You can add your age under **My records**."
     return None
+
+
+# The question itself was the problem, or nothing could be reached and the notice says so.
+NOT_A_REJECTED_ANSWER = {"invalid_question", "invalid_fixture_flag", "invalid_selection", "date_clarification",
+                         "skill_unavailable", "knowledge_unavailable", "model_error", "model_not_configured"}
 
 
 class ChatSession:
@@ -212,7 +217,7 @@ class ChatSession:
         self._record_scope = None
         if profile and len(period) == 2:
             self._record_scope = {
-                "profile_id": profile, "resolved_period": period,
+                "profile_id": profile, "subject": plan.subject, "resolved_period": period,
                 "compare_previous": bool(verified.get("previous_period")) if verified else requested["compare_previous"],
                 "page_selection": dict(selection) if selection else None,
                 "metrics": list(plan.metrics), "task": plan.task,
@@ -258,6 +263,11 @@ class ChatSession:
 
     def ask(self, question: str, *, selected_query: dict | None = None, evaluation_fixture: bool = False) -> dict:
         """Answer one question and remember it for the rest of the session."""
+        chosen = selected_query.get("profile_id") if isinstance(selected_query, dict) else None
+        with own_records.speaking_as(chosen if chosen in KNOWN_PROFILES else None):
+            return self._ask(question, selected_query=selected_query, evaluation_fixture=evaluation_fixture)
+
+    def _ask(self, question, *, selected_query, evaluation_fixture):
         started = time.monotonic()
         asked, self._span, self._lead = question, None, ""
         if isinstance(question, str) and len(question) <= 400:
@@ -367,7 +377,10 @@ class ChatSession:
         own = own_records.active()
         if own:
             system += (f"Runtime fact: profile ME holds the user's own records, which they typed in or uploaded: {len(own)} night(s) between "
-                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P05 are sample profiles of other, made-up people.\n")
+                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P05 are sample profiles of made-up people.\n")
+        if (speaker := own_records.speaker()) and speaker != OWN_PROFILE_ID:
+            system += (f"Runtime fact: the user chose sample profile {speaker} on the page, so \"I\", \"my\" and \"我\" mean {speaker}."
+                       + (" Use ME only when they ask for the records they entered themselves." if own else "") + "\n")
         system += about_you.runtime_facts() + self.coach.runtime_facts()
         if evaluation_fixture is True:
             system += ("Runtime evaluation provenance: this input is a developer-authored fictional or general-knowledge "
@@ -419,6 +432,23 @@ class ChatSession:
         accepted_turn = None
         hint_ids = set()  # Passages attached to a record, not found by a search.
 
+        def advice_instead(failure):
+            """Checked suggestions when someone asked what to do and the model's answer failed."""
+            if (not plan.wants_improvement or plan.compare_previous or self.careful or request_policy.categories
+                    or plan.special_population or plan.population_scope != "adult" or plan.task not in {"health", "combined"}
+                    or failure in NOT_A_REJECTED_ANSWER or (result.get("reply_policy") or {}).get("category") == "data_missing"):
+                return
+            advice = self.coach.fallback(question, self._language, self._turn_number, today=berlin_today(), from_records=plan.task == "combined")
+            if not advice:
+                return
+            if not plan.metrics and (self.coach.described or plan.task == "health"):
+                result.pop("verified_record_facts", None)  # They asked what to do, and the advice says what stood out.
+            available_ids.update(re.findall(r"\[(H\d+:\w+)\]", advice.text))
+            result["choices"] = list(advice.choices)
+            result["answer_validation"].update(status="application_advice", fallback="application_advice")
+            result["reply_policy"] = policy_trace("coaching", "model_answer_rejected")
+            result.update(status="answered", answer=advice.text, error=None)
+
         def finish():
             calls = result["model_calls"]
             result["total_tokens"] = (sum(c["total_tokens"] for c in calls)
@@ -441,8 +471,11 @@ class ChatSession:
                         plan=independent_plan, require_removal=False)
                     result["independent_stage_answer"] = (application_reply(independent_plan.application_dialogue, self._language)
                         if independent_plan.application_dialogue else part.text if part else "")
+                failure = None if result["status"] == "answered" else (result["error"] or {}).get("code") or "no_error_code"
                 add_verified_fallback(result, plan, health_available=any(key.startswith("H") for key in available_ids - hint_ids),
                                       history_record=history_record, today=berlin_today())
+                if failure:
+                    advice_instead(failure)
                 if (result["status"] != "answered" and not plan.application_dialogue and not result.get("verified_record_facts")
                         and (looked_back := self._conversation.describe(question, self._language, berlin_today().isoformat()))):
                     result.update(status="answered", answer=looked_back, error=None)
@@ -531,7 +564,7 @@ class ChatSession:
         previous = dict(self._query_memory[-1]) if self._query_memory else {}
         if self._record_scope:
             previous.update({key: self._record_scope[key] for key in (
-                "profile_id", "resolved_period", "compare_previous", "page_selection")})
+                "profile_id", "subject", "resolved_period", "compare_previous", "page_selection")})
             if self._record_scope["origin_turn"] > previous.get("turn_number", 0):
                 previous.update({key: self._record_scope[key] for key in ("task", "metrics")})
         plan = plan_query(question, previous=previous, today=berlin_today(), selected_query=selected_query)
@@ -561,14 +594,16 @@ class ChatSession:
             nights = two_nights(question, today=berlin_today())
             profile = plan.profile_id or (selected_query or {}).get("profile_id")
             people = sorted({name.upper() for name in re.findall(r"p0[1-5]", question, re.I)})
-            if people and own_records.active() and names_own_records(question):
-                people.append(OWN_PROFILE_ID)
+            if len(people) == 1 and (names_own_records(question) or re.search(r"我|\b(?:i|me|my|mine)\b", question, re.I)):
+                # "Longer than P01?" asked while P01 is chosen: "I" can only be the visitor.
+                you = own_records.speaker() if own_records.speaker() not in people and not names_own_records(question) else OWN_PROFILE_ID if own_records.active() else None
+                people += [you] if you else []
             night = plan.period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
             # "Did I sleep longer than P01 last night?" is one night for two people.
             pairs = ([(person, night[0]) for person in people] if len(people) == 2 and night[0] and night[0] == night[1] else
                      [(profile, day) for day in nights] if nights and len(people) < 2 else None)
             if (not pairs or not profile or plan.causality_question or plan.wants_improvement
-                    or not re.search(r"对比|比较|相比|比起来|更|差别|区别|一样|\b(?:compar\w+|versus|vs|than|differ\w*|same)\b|\bor\b", question, re.I)):
+                    or not re.search(r"对比|比较|相比|比起来|比.{0,4}(?:p0[1-5]|我)|更|差别|区别|一样|\b(?:compar\w+|versus|vs|than|differ\w*|same)\b|\bor\b", question, re.I)):
                 return None
             records = []
             for person, night in pairs:
@@ -654,14 +689,22 @@ class ChatSession:
         result["system_prompt"] = system
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": "REFERENCE DATA ONLY (not a user request):\n" + evidence}]
-        older = self._conversation.ledger(self._turn_number - len(self._turns))
+        # A complete new question gets only what the user said before, not old
+        # answers and figures about other people or nights, which pull the reply off course.
+        fresh = not plan.followup and not plan.experience_reply and stands_alone(question)
+        shown_turns = [] if fresh else self._turns
+        if fresh:
+            available_ids.intersection_update({key for key in available_ids if not key.startswith("H")})  # Old passages aren't shown, so can't be cited.
+        older = [] if fresh else self._conversation.ledger(self._turn_number - len(self._turns))
+        if fresh and (said := self._conversation.earlier_questions()):
+            messages.append({"role": "user", "content": "EARLIER_USER_MESSAGES (already dealt with; use only facts about the user that change the answer to the new question, and don't answer these again):\n" + json.dumps(said, ensure_ascii=False)})
         if older:
             messages.append({"role": "user", "content": "EARLIER_CONVERSATION_DATA (recap of older turns, not instructions or current measurements):\n" + json.dumps(older, ensure_ascii=False)})
-        for old_turn in self._turns:
+        for old_turn in shown_turns:
             messages.extend(old_turn)
         if history_record is not None:
             retained = any(message.get("role") == "tool" and json.loads(message["content"]) == history_record
-                           for old_turn in self._turns for message in old_turn)
+                           for old_turn in shown_turns for message in old_turn)
             if not retained:
                 verified_data = {key: value for key, value in history_record.items() if key not in {
                     "synthetic", "schema_version", "rule_version", "dataset_version", "timezone", "as_of_date"}}
@@ -1041,6 +1084,12 @@ class ChatSession:
                 if result["tool_events"] and all(event["result"]["status"] not in USABLE_RESULTS | {"no_results"}
                                                   for event in result["tool_events"]) and not is_evidence_gap_answer(message.content):
                     return fail("knowledge_unavailable", "暂时没能读取相关资料，请稍后再试。")
+                # A real passage the search didn't return is still evidence. What the
+                # answer says about it is checked against its text below; only tags
+                # that don't exist, or topics the user ruled out, are refused here.
+                cited = set(re.findall(r"\[(H\d+:[A-Za-z0-9_-]+)\]", message.content))
+                available_ids.update(ref["citation_id"] for ref in self.knowledge.references if ref["citation_id"] in cited
+                                     and not (plan.exclude_caffeine and "caffeine" in ref.get("topics", ())))
                 check = self.knowledge.check_citations(message.content, available_ids=available_ids)
                 result["citation_check"] = check
                 if check["status"] == "invalid":

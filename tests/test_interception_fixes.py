@@ -292,6 +292,5 @@ def test_public_ui_keeps_records_and_explains_the_unverified_advice(monkeypatch,
     app.chat_input[0].set_value("查一下我这周平均睡眠，并给改善建议").run()
     assert not app.exception
     shown = "\n".join(block.value for block in app.markdown)
-    notices = "\n".join(block.value for block in app.warning)
     assert "6小时30分钟" in shown and "999" not in shown
-    assert "建议" in notices and "未通过核对的内容" not in notices
+    assert "先从这两样开始" in shown and not app.warning  # Advice from checked sources instead of an apology.

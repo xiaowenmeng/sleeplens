@@ -140,8 +140,8 @@ def test_ordinary_ages_and_clock_times_are_not_mistaken_for_old_age():
 
 @pytest.mark.parametrize("error,key", [(ModelError, "ai_unreachable"), (ModelNotConfigured, "ai_not_set_up")])
 def test_an_outage_is_called_an_outage(error, key):
-    assert talk("How can I sleep better?", error=error)[0]["answer"] == TEXT[key][1]
-    assert talk("怎么改善睡眠？", error=error)[0]["answer"] == TEXT[key][0]
+    assert talk("How can I sleep better next to a snoring dog?", error=error)[0]["answer"] == TEXT[key][1]
+    assert talk("室友打呼噜，怎么改善睡眠？", error=error)[0]["answer"] == TEXT[key][0]
 
 
 @pytest.mark.parametrize("question", ["asdf qwer", "Who won the match?", "book report please", "你好厉害"])

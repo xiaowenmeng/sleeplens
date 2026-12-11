@@ -125,7 +125,7 @@ def test_remembers_questions_and_survives_many_turns(chat):
 def test_older_turns_still_reach_the_model(chat):
     for _ in range(5):
         ask(chat, "Thanks!")
-    ask(chat, "Show P02's sleep duration for last night.", lookup("P02"), say("Not usable."))
+    ask(chat, "And why does that matter?", say("Not usable."))
     recap = [m["content"] for m in chat.client.requests[0 - 1] if str(m.get("content")).startswith("EARLIER_CONVERSATION_DATA")]
     assert recap and "P03" in recap[0]
 

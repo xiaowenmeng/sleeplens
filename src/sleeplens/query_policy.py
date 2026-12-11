@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 
 from sleeplens import own_records
-from sleeplens.data import OWN_PROFILE_ID, PROFILE_IDS
+from sleeplens.data import OWN_PROFILE_ID
 from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.application_dialogue import application_dialogue_kind, product_field_kind, split_introduction
 from sleeplens.date_resolution import explicit_period
@@ -64,6 +64,7 @@ def answer_subject(text, previous, followup):
 _OWN_RECORDS = re.compile(
     r"\bmy own (?:sleep )?(?:records?|data|entries|nights?|sleep|numbers)\b|\b(?:records?|data|nights?|numbers|entries|sleep) (?:that )?(?:i|i've|i have) (?:just )?(?:entered|added|logged|filled in|typed|recorded|put in)\b|\bwhat i (?:just )?(?:entered|logged|filled in)\b|"
     r"我自己(?:的)?(?:睡眠)?(?:记录|数据|睡眠)|我(?:自己|刚才|刚刚|刚)?(?:填|录|输入|添加|记录)(?:的|了的|写的|入的|进去的)")
+_I_SLEPT_ZH = re.compile(r"我(?!们|想|要)")
 _FIRST_PERSON = re.compile(
     r"\bmy\b|\bmine\b|\b(?:i|i'm|i've|i'd)\b.{0,30}\b(?:sle(?:ep|eping|pt)|w(?:ake|aking|oke)|awake|asleep|rest(?:ed)?|nap|get|got|getting)\b|"
     r"我的|我(?!们|想知道|要看|想看).{0,10}(?:睡|醒|记录|数据|深睡|浅睡|rem)|我(?:自己)?呢")
@@ -72,11 +73,12 @@ _FIRST_PERSON = re.compile(
 def names_own_records(text):
     """Whether the question is about the visitor's own nights.
 
-    Saying so always counts. Once they have entered records, so does plain
-    "my sleep" or "did I sleep", even while a demo profile is on screen.
+    Saying so always counts. Plain "my sleep" or "did I sleep" means whoever is
+    chosen on the page, so it only counts while that is the visitor.
     """
     text = text.lower()
-    return bool(_OWN_RECORDS.search(text) or (own_records.active() and _FIRST_PERSON.search(text)))
+    return bool(_OWN_RECORDS.search(text) or (
+        own_records.active() and own_records.speaker() == OWN_PROFILE_ID and _FIRST_PERSON.search(text)))
 
 
 def asks_why(text):
@@ -163,6 +165,10 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     mine = not profile and names_own_records(text)
     if mine and previous.get("profile_id") not in {None, OWN_PROFILE_ID}:
         previous = {}  # "And my sleep?" after a question about P01.
+    chosen = (selected_query or {}).get("profile_id")
+    if (not mine and not profile and chosen and previous.get("subject") and previous.get("profile_id") != chosen
+            and (_FIRST_PERSON.search(text) or _I_SLEPT_ZH.search(text))):
+        previous = {}  # "I" is the person chosen on the page, not the one just asked about.
     from sleeplens.analysis import berlin_today
     explicit, date_source, date_error = explicit_period(question, today=today or berlin_today(), selection=selected_query, previous=previous)
     experience = previous.get("experience_context") or {}
@@ -292,7 +298,9 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         definition = False  # A field explanation must not consume a requested lookup.
         record = True
     source = bool(re.search(r"根据什么|来源|出处|source|reference", text))
-    advice = bool(re.search(r"先改|该改|该注意|\bfocus on\b|\bwhat (?:should|can|could) i (?:do|change|try|work on|fix)\b|建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|sleep better|improve|plan", text) or _HOW_TO.search(text))
+    # "Did P02 sleep better than P01?" and "why can't I sleep better?" ask about nights, not what to do.
+    about_nights = re.search(r"^\W*(?:so |and |but )?(?:did|does|do|is|are|am|was|were|has|have|why|how did|which|who)\b|\bthan\b|\b(?:know|tell|see) (?:if|whether|that|when)\b", text)
+    advice = bool(re.search(r"先改|该改|该注意|\bfocus on\b|\bwhat (?:should|can|could) (?:i|p0[1-5]) (?:do|change|try|work on|fix)\b|建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|improve|plan", text) or (not about_nights and re.search(r"sleep better", text)) or _HOW_TO.search(text))
     concept = bool(re.search(r"是什么(?!时候)|什么是|什么意思|什么区别|区别是什么|有何区别|what (?:is|are)|what does.*mean|difference between", text))
     detail_metrics = requested_detail_metrics(text) if not definition else ()
     for metric in set(detail_metrics) & {"deep", "light", "rem", "stages"}:
@@ -301,7 +309,8 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             and (explicit or profile or re.search(r"我.{0,4}(?:先改|该改|该注意)|\bwhat (?:should|can|could) i (?:focus on|change|fix|work on)\b|这一天|这晚|那晚|当天|当晚|所选|当前(?:睡眠|记录|档案)|这(?:份|条)(?:睡眠)?(?:记录|数据)|结合.{0,8}记录|this (?:night|day|record)|my records", text))):
         record = True
         topics.add("general_advice")
-    detail_personal = bool(profile or explicit or (followup and previous.get("resolved_period")) or re.search(r"我|所选|这周|本周|上周|最近|近[一1]周|\bmy\b|\bselected\b|\bthis week\b|\blast week\b", text))
+    detail_personal = bool(profile or explicit or (followup and previous.get("resolved_period")) or re.search(r"我|所选|这周|本周|上周|最近|近[一1]周|\bmy\b|\bselected\b|\bthis week\b|\blast week\b", text)
+                           or (about_own_sleep(text) and not knowledge_only and not re.search(r"\bshould\b|\b(?:is|are) (?:it|there)\b|应该|应当", text)))  # "How many times did I wake up?"
     interpretation = analysis_request or bool(re.search(r"正常|健康|够不够|够吗|才够|太少|偏少|太多|多吗|少吗|算多|算少|频繁|不足|越多越好|好吗|好不好|准确|靠谱吗|是否可靠|影响|(?:算|是|是否).{0,4}失眠|\bnormal\b|\bhealthy\b|\benough\b|too (?:little|much)|a lot|frequent|accurate|reliable|insomnia", text))
     personal_question = not knowledge_only and not definition and about_own_sleep(text)
     own_sleep_why = not knowledge_only and not definition and (
@@ -310,7 +319,8 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             r"要紧|严重|有问题吗|担心|越来越|最[差好]|"
             r"\b(?:good|well|bad|badly|poor|poorly|okay|ok|fine|worr(?:y|ied)|concern(?:ed|ing)?|serious|a problem|better|worse|worst|best)\b", text)):
         interpretation = True
-    if not detail_metrics and not personal_assessment and interpretation and followup and previous.get("resolved_period"):
+    about_length = re.search(r"睡(?:得|了)?(?:更|比较)?(?:多|少|久|长|短|够)|\bsle(?:ep|pt|eping) (?:\w+ )?(?:more|less|longer|shorter|enough)\b", text)
+    if not detail_metrics and not personal_assessment and interpretation and followup and not about_length and previous.get("resolved_period"):
         detail_metrics = tuple(metric for metric in previous.get("metrics", ()) if metric in {
             "sleep_onset", "wake_time", "awakenings", "awake", "deep", "light", "rem", "stages"})
         topics.update(previous.get("topics", ()))
@@ -494,8 +504,6 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         if mine:
             named_profile = OWN_PROFILE_ID if selected_profile != OWN_PROFILE_ID else named_profile
             subject = None
-        elif own_records.active() and not profile and (named_profile or selected_profile) in PROFILE_IDS:
-            subject = named_profile or selected_profile  # "You" now means the visitor, not a demo profile.
     return QueryPlan(task=task, metrics=tuple(metrics), topics=tuple(sorted(topics)), no_caffeine=no_caffeine,
                      experience_reply=experience_reply, experience_fields=reply_fields,
                      include_rule_explanation=compound_rule,

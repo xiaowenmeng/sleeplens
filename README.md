@@ -34,7 +34,7 @@ macOS / Linux 使用 `.venv/bin/python -m streamlit run app.py`。下文命令�
 
 ## 首次使用 / First visit
 
-页面顶部介绍项目，并提供提问示例按钮；记录统计和说明可在“数据详情”与“关于 SleepLens / 使用说明”中查看。通过顶部语言选择切换中文或 English；数据、说明和示例跟随切换。展开左上角侧栏，可选择档案及单日、连续七天或连续十四天（完整的两周记录）的醒来日期，再点击“查看记录 / Apply selection”。只有七天范围可以勾选“与前7夜比较”；查看十四天时，问“比上周多睡还是少睡”会比较这两周中较新的一周和较早的一周。修改查询会开启新对话；“清空对话 / Clear conversation”保留当前记录选择。
+页面顶部介绍项目，并提供提问示例按钮；记录统计和说明可在“数据详情”与“关于 SleepLens / 使用说明”中查看。通过顶部语言选择切换中文或 English；数据、说明和示例跟随切换。展开左上角侧栏，可选择档案，选完立即生效，提问中的“我”就指这里选的人；也可选择单日、连续七天或连续十四天（完整的两周记录），以及看到哪一天为止（醒来日期，有记录的日子都能选），再点击“查看记录 / View records”。提问不会改变这里的选择：问过 P02 或某一晚之后，下一个问题仍按左侧的档案和日期来查。只有七天范围可以勾选“与前7夜比较”；查看十四天时，问“比上周多睡还是少睡”会比较这两周中较新的一周和较早的一周。修改查询会开启新对话；“清空对话 / Clear conversation”保留当前记录选择。
 
 首页六类提问覆盖单晚时长、深睡占比、完整阶段分布、有效七天均值或前周比较、深睡含义及判断边界。日期和字段来自当前档案，数据不足时不提供相应示例。点击按钮**仅填入聊天框**；可编辑并确认发送，点击本身不初始化模型或产生模型费用。“课堂测试示例”单独收纳无记录日期、诊断边界和范围外请求，用于检查系统如何处理限制。
 
@@ -42,7 +42,7 @@ macOS / Linux 使用 `.venv/bin/python -m streamlit run app.py`。下文命令�
 
 SleepLens 面向成年用户，提供记录查询、计算、近期比较及有资料支持的一般睡眠解释；不提供疾病诊断或个人用药方案，资料或记录不足时说明限制。合成档案不对应真实个人；现有测试未证明改善睡眠或临床效果。
 
-**English:** Choose a language at the top. Open the sidebar to select a synthetic profile and a waking date, a seven-day period or the full fourteen days, then apply the selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Each answer shows its thinking time (from sending the question to the finished answer) and token use. You can refer back to earlier answers ("who was that for?", "which of the two slept longer?"). Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
+**English:** Choose a language at the top. Open the sidebar to choose a profile, which takes effect at once and decides who "I" means in your questions. There you can also choose one night, seven days or the full fourteen days, and the last waking date to include, then press View records. Asking about another person or night doesn't change this selection. Only a seven-day range can be compared with the previous seven nights; while viewing fourteen days, asking how this week compares with the previous week compares the two weeks inside the view. Example buttons only prepare a question: review it and send explicitly. Data details distinguish recorded and calculated metrics, absent dates, unavailable records and incomplete fields. Each answer shows its thinking time (from sending the question to the finished answer) and token use. You can refer back to earlier answers ("who was that for?", "which of the two slept longer?"). Changing the selection starts a fresh conversation; Clear conversation keeps the selection. SleepLens is for adult record interpretation and general sleep information, with no diagnosis, personal medication plans or established clinical benefit.
 
 界面与以下离线命令复用同一数据概览和示例逻辑；日期、唯一日期数、有效夜数及缺失日期均按当前工具实际读取的文件生成，避免独立维护一份过时的概览：
 
@@ -95,6 +95,8 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 
 `coaching.py` 用同一套流程处理所有情况：发现变化 → 询问是否需要建议 → 问一个问题 → 给出一两条建议。目前有两种：“最近明显睡得晚”（连续至少3晚比本人平时晚1小时以上）和“最近明显睡得少”（连续至少3晚比平时少睡1小时以上，且通常不足7小时）。两种都需要之前至少有7晚记录可供比较，同一段日子只提一次。最近通常睡不到4小时的，只建议看医生，不给小建议。建议由应用预先写好并附来源，不调用模型，不推荐药物，不判断原因。新增一种情况，只需在 `PATTERNS` 里加一条判断规则和提示语；新增建议加在 `SUGGESTIONS` 里，并在 `resources/knowledge/` 补上来源。示例档案 P04 和可下载的示例文件会触发“睡得晚”，P05 会触发“睡得少”。
 
+问“怎么才能睡得更好”（可以点名 P02 等档案）时，应用先说明最近两周记录里最突出的一点（偏短、入睡时间不固定、夜里醒着较久，或没有明显问题），再给两条建议，不调用模型。其他求建议的问题仍由模型回答；模型的回答没通过核对时，改用同一套有来源的建议，并说明手上没有针对那一点的资料。
+
 ### 敏感话题 / Sensitive topics
 
 `sensitive.py` 在调用模型和给出任何建议之前运行：毒品、酒精、尼古丁、助眠药和补充剂、心理健康、疾病、未成年人、连续几天没睡和故意熬夜，都只给固定回复，不给建议。提到心理健康、疾病、未成年或几天没睡之后，本次对话不再提供建议，也不再主动提出；查询记录不受影响。同一模块还会检查模型生成的回答，拦下推荐或称赞这些东西的内容。规则按措辞识别，少见的说法仍可能漏掉。
@@ -107,7 +109,7 @@ SleepLens 面向成年用户，提供记录查询、计算、近期比较及有�
 
 “关于你”可选填年龄、体重和每周运动天数。年龄用于判断参考范围是否适用；三项都会作为用户自述提供给模型，用来让一般建议更贴合。应用不评价体重、不计算 BMI，也不据此推断睡眠变化的原因（`about_you.py`）。
 
-填过记录后，问答中的“我”指用户自己（内部档案代号 `ME`），点名 P01 等仍查示例档案。记录改动后，应用会重新查询，不再使用之前的数值。没有填的阶段或日期会说明缺少，不估算。
+问答中的“我”指左侧栏当前选择的档案：选“我的记录”（内部代号 `ME`）就是用户自己，选 P01 就是 P01。填写或上传记录后会自动切到“我的记录”，随时可以切换，刷新后保留选择。选着示例档案时，说“我自己填的记录”仍可查到自己的数据。记录改动后，应用会重新查询，不再使用之前的数值。没有填的阶段或日期会说明缺少，不估算。
 
 记录按浏览器会话隔离：服务器只在页面打开期间放在内存中（`own_records.py`），另存一份在访客自己的浏览器里（`browser_store.py`），刷新后自动恢复；换设备、换浏览器、换网址或清除浏览数据后不会保留，需要用 CSV 备份。上传的文件只在内存中读取，不保存。提问时，相关记录和“关于你”中填写的内容会发送给模型服务；本地非分享模式下，问答诊断（含所查记录）仍会写入 `artifacts/`。
 

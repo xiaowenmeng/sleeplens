@@ -53,13 +53,16 @@ class DashboardSession:
 
     def finding(self):
         """A change worth mentioning in the records on screen, or None."""
-        profile = self.selection.get("profile_id")
+        return coaching.find(self._nights(), today=berlin_today())
+
+    def _nights(self, profile=None):
+        """One person's records: the named profile, or the one chosen on the page."""
+        profile = profile or self.selection.get("profile_id")
         try:
             with using(self.own):
-                records = [r for r in current_dataset().records if r.profile_id == profile]
+                return [r for r in current_dataset().records if r.profile_id == profile]
         except (DataQualityError, OSError):
-            return None
-        return coaching.find(records, today=berlin_today())
+            return []
 
     def offer(self):
         """The finding to raise now. An episode is raised once, whatever the answer was."""
@@ -95,6 +98,27 @@ class DashboardSession:
             self.selection = query
         return result
 
+    def record_dates(self, profile=None):
+        """First and last waking date on record for someone, or None."""
+        days = [r.record_date for r in self._nights(profile)]
+        return (min(days), max(days)) if days else None
+
+    def switch_profile(self, profile_id):
+        """Show and talk about someone else, starting a fresh conversation.
+
+        Keeps the dates on screen if that person has records there; otherwise
+        moves to the latest ones, so a switch never lands on an empty view.
+        """
+        self.own.viewing = profile_id if profile_id != OWN_PROFILE_ID else None
+        days = selection_days(self.selection) if self.selection else 7
+        dates, start = [r.record_date.isoformat() for r in self._nights(profile_id)], self.selection.get("start_date")
+        if not start or (dates and not any(start <= day <= self.selection["end_date"] for day in dates)):
+            today = berlin_today()
+            latest = parse_iso_date(max(dates)) if dates else today
+            end = today if (today - latest).days < days else latest
+            start = (end - timedelta(days=days - 1)).isoformat()
+        return self.apply_selection(profile_id, start, self.selection.get("compare_previous", False), days=days)
+
     def records_changed(self, day=None):
         """The visitor saved or deleted nights; show and answer from the new ones.
 
@@ -112,6 +136,7 @@ class DashboardSession:
             current = self.selection
             self.apply_selection(OWN_PROFILE_ID, current["start_date"], current["compare_previous"], days=selection_days(current))
             return
+        self.own.viewing = None
         today, day = berlin_today(), day or self.own.dates[-1]
         end = today if (today - day).days < 7 else day
         self.apply_selection(OWN_PROFILE_ID, (end - timedelta(days=6)).isoformat(), False, days=7)
@@ -120,7 +145,8 @@ class DashboardSession:
         if self._agent is None:
             self._agent = ChatSession(self)
         offered = self.offer()
-        self._agent.coach.look(self.finding(), offered=offered is not None)
+        self._agent.coach.look(self.finding(), offered=offered is not None,
+                               nights=lambda profile: coaching.overview(self._nights(profile), berlin_today()))
         with using(self.own):
             result = self._agent.ask(question, selected_query=self.selection or None)
         if offered and self._agent.coach.settled:
@@ -131,16 +157,8 @@ class DashboardSession:
         secrets = (self._settings.api_key,) if self._settings else ()
         # Redact known credential echoes before anything reaches the browser.
         result = json.loads(redact(json.dumps(result, ensure_ascii=False), secrets))
-        for event in reversed(result["tool_events"]):
-            output = event.get("result")
-            if isinstance(output, dict) and "current" in output:
-                self.analysis = output  # An error clears old cards rather than presenting stale figures.
-                if output["status"] in USABLE:
-                    self.selection = {"profile_id": output["profile_id"],
-                                      "start_date": output["period"]["start_date"],
-                                      "end_date": output["period"]["end_date"],
-                                      "compare_previous": output["comparison_state"] != "not_requested"}
-                break
+        # The person and dates on the page stay as the visitor chose them. A question
+        # about P02 or one night must not change what "I" means in the next one.
         try:
             sharing = load_share_settings()
             if sharing.enabled:

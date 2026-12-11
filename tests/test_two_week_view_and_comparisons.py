@@ -123,7 +123,7 @@ def test_sidebar_offers_fourteen_days_and_disables_comparison(monkeypatch, tmp_p
     assert span.options == ["Seven days", "Fourteen days", "One day"]
     span.set_value(14).run()
     assert app.checkbox(key="record_compare").disabled
-    app.date_input(key="record_start").set_value(date(2026, 11, 13))
+    app.date_input(key="record_end").set_value(date(2026, 11, 26))
     app.button(key="apply_selection").click().run()
     assert not app.exception
     view = app.session_state["dashboard"]

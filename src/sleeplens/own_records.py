@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sleeplens.data import (
-    OWN_PROFILE_ID, STAGE_FIELDS, DataQualityError, SleepProfile, SleepRecord, parse_iso_date, validate_details,
+    OWN_PROFILE_ID, PROFILE_IDS, STAGE_FIELDS, DataQualityError, SleepProfile, SleepRecord, parse_iso_date, validate_details,
 )
 
 
@@ -97,6 +97,7 @@ class OwnRecords:
     def __init__(self):
         self._nights = {}
         self.offers = {}  # pattern -> newest night it had covered when the visitor answered
+        self.viewing = None  # The sample profile chosen on the page, so a refresh keeps it.
         self.age = self.weight_kg = self.activity = None
 
     @property
@@ -175,7 +176,7 @@ class OwnRecords:
 
     def to_json(self):
         """The copy kept in the visitor's own browser."""
-        return json.dumps({"version": 1, **self.about, **({"offers": self.offers} if self.offers else {}), "nights": list(self._rows())}, separators=(",", ":"))
+        return json.dumps({"version": 1, **self.about, **({"offers": self.offers} if self.offers else {}), **({"viewing": self.viewing} if self.viewing else {}), "nights": list(self._rows())}, separators=(",", ":"))
 
     def restore(self, text, *, today):
         """Load a browser copy; unreadable or outdated entries are left out."""
@@ -201,6 +202,8 @@ class OwnRecords:
                     setter(data.get(name))
             except (EntryError, TypeError):
                 continue
+        if data.get("viewing") in PROFILE_IDS:
+            self.viewing = data["viewing"]
         offers = data.get("offers")
         if isinstance(offers, dict) and not self.offers:
             self.offers = {key: day for key, day in list(offers.items())[:20] if isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)}
@@ -234,6 +237,7 @@ def _read_row(row, today):
 
 # --- what the analysis tools can see ---------------------------------------
 _ACTIVE = ContextVar("sleeplens_own_records", default=None)
+_SPEAKER = ContextVar("sleeplens_speaker", default=None)
 
 
 @contextmanager
@@ -249,6 +253,21 @@ def using(own):
 def active():
     """The current visitor's records, or None when they have not entered any."""
     return _ACTIVE.get() or None
+
+
+@contextmanager
+def speaking_as(profile):
+    """Whose nights "I" and "my" mean for one question: the profile chosen on the page."""
+    token = _SPEAKER.set(profile)
+    try:
+        yield
+    finally:
+        _SPEAKER.reset(token)
+
+
+def speaker():
+    """The profile "I" means, or None when nothing was chosen."""
+    return _SPEAKER.get() or (OWN_PROFILE_ID if active() else None)
 
 
 def about_visitor():
