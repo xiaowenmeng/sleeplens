@@ -8,7 +8,7 @@
 2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01 to P05).
 3. **Type a question** in the chat box. Follow-up questions work too.
 
-To change the profile or dates (one night, 7 days or 14 days), open the sidebar at the top left and click **View records**. This starts a new conversation.
+To change the profile, open the sidebar at the top left and pick one. It takes effect at once, and "I" in your questions then means that person. To change the dates (one night, 7 days or 14 days, up to the date you pick), click **View records** afterwards. Either change starts a new conversation.
 
 ### Adding your own nights
 
@@ -35,6 +35,9 @@ The app finds the matching records, an AI model writes the answer, and the app c
 | Ask for recommendations | How can I fall asleep earlier? Does chamomile tea help? |
 | Upload a file | Upload the sample file, then ask: How did I sleep this week? |
 | Use details about you | Fill in how often you exercise, then ask: How can I sleep better? |
+| Get advice for someone | How can P02 sleep better? |
+| Switch people | Fill in a night, ask about it, then switch to P01 and ask again: is the answer about P01? |
+| Have a long chat | Ask ten or more mixed questions, then repeat the first one: is the answer still right? |
 | Use your own nights | Change a night in My records, then ask again: does the answer change too? |
 
 Also try unusual wording, switching language mid-conversation, and questions it should refuse.

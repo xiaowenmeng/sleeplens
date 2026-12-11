@@ -433,10 +433,10 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         return
     if not failed:
         # Retain revalidated paragraphs; explain the omitted health conclusion.
-        if partial and plan.task in {"health", "combined"}:
+        # Advice that survived the checks is an answer; "I can't offer advice" after it would contradict it.
+        if partial and plan.task in {"health", "combined"} and not plan.wants_improvement:
             knowledge_error = health_gap and any(s.get("status") == "tool_error" for s in searches)
-            key = ("knowledge_read_failure" if knowledge_error else "advice_limit" if plan.wants_improvement else
-                   "cause_limit" if plan.causality_question else "interpretation_limit")
+            key = ("knowledge_read_failure" if knowledge_error else "cause_limit" if plan.causality_question else "interpretation_limit")
             result["answer"] += "\n\n" + message(key, language)
             result["reply_policy"] = policy_trace("tool_failure" if knowledge_error else "knowledge_insufficient", key, partial=True)
         return

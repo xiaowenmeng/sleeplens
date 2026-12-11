@@ -111,7 +111,7 @@ _HAS = {
     "cause": r"因为|由于|导致|造成|引起|原因|可能|也许|或许|说不准|看不出|不能证明|证明不了|说明不了|有关|影响|不一定|判断不了|"
              r"\b(?:because|due to|caus\w+|reasons?|possib\w+|may|might|could|likely|perhaps|affect\w*|factor\w*|prove\w*|explain\w*|linked|can't (?:say|tell|know|show)|cannot (?:say|tell|show))\b",
     "comparison": r"多|少|一样|差不多|没有差|长|短|比|\b(?:more|less|fewer|longer|shorter|same|similar|close|difference|compare\w*|steady|up|down|better|worse|higher|lower)\b",
-    "advice": r"可以|先|试|尽量|建议|别|避免|固定|保持|不妨|\b(?:try|keep|start|aim|avoid|cut|set|get|go|make|stick|limit|move|turn|put|wait|skip|swap|consider|begin|focus|work on|worth)\b",
+    "advice": r"可以|先|试|尽量|建议|别|避免|固定|保持|不妨|\b(?:try|keep|start|aim|avoid|cut|set|get|go|make|stick|limit|move|turn|put|wait|skip|swap|consider|begin|focus|work on|worth|first step|help(?:s|ful)?|biggest (?:win|difference)|matters? most|best bet)\b|有帮助|有用|入手",
     "verdict": r"好|差|短|长|够|安稳|踏实|完整|断断续续|正常|常见|平时|还行|不错|偏|算|稳|一般|糟|说不准|"
                r"\b(?:well|good|solid|calm\w*|full|short|long|settled|broken|rough|fine|poor|normal|typical\w*|usual|enough|steady|restless|quiet|decent|bad|badly|okay|ok|great|reasonable|light|heavy|not|no|yes|looks|looked|seems?|wrong|unusual\w*|odd|barely|mostly|stands? out|can't say|hard to say)\b(?! help)",
 }

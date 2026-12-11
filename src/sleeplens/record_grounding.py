@@ -419,7 +419,8 @@ def supports_measurement(text, match, output, health_evidence=""):
     valid = [row for row in rows if row.get("sleep_valid")]
     # "about 7 hours 18 minutes a night" is a mean even without that word.
     mean = not dated and bool(re.search(r"平均|均值|average|mean", prefix, re.I)
-                              or (len(rows) > 1 and re.match(r"\s*(?:of (?:deep |light |REM )?sleep\s+)?(?:a|per|each) night\b", suffix, re.I)))
+                              or (len(rows) > 1 and re.match(r"\s*(?:of (?:deep |light |REM )?sleep\s+)?(?:a|per|each) night\b", suffix, re.I))
+                              or re.match(r"\s*(?:of (?:deep |light |REM )?sleep\s+)?(?:(?:a|per|each) night\s+)?on average\b", suffix, re.I))
     if (not mean and re.search(r"平均|均值|average|mean", sentence_prefix, re.I)
             and not dated
             and not re.search(r"这晚|当晚|那晚|最短|最长|最少|最多|this night|shortest|longest", prefix, re.I)):
@@ -448,6 +449,10 @@ def supports_measurement(text, match, output, health_evidence=""):
     elif kind == "nights":
         if re.search(r"\ball\s*$", prefix, re.I) and re.search(r"\b(?:valid|recorded|complete)\b", suffix, re.I):
             return value == stats["valid_nights"] == stats["expected_nights"]
+        if part := re.search(r"(\d+) (?:out )?of (?:the |those |these )?$", prefix, re.I):
+            return value == stats["expected_nights"] and int(part[1]) == stats["valid_nights"]  # "5 of 7 nights"
+        if re.match(r"\s*(?:(?:are|were|is|was) )?(?:missing|without|(?:have|had|has|with) no )", suffix, re.I):
+            return value == stats["expected_nights"] - stats["valid_nights"]
         if re.match(r"\s*(?:没有|无|缺少).{0,8}(?:记录|数据)", suffix):
             values = [stats["unavailable_nights"]]
         elif re.match(r"\s*均计入", suffix):

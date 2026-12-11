@@ -24,15 +24,15 @@ from sleeplens.onboarding import (
 )
 
 
-APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v2-coaching-v2"
+APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v2-coaching-v3"
 
 
 TEXT = {
     "English": {
         "eyebrow": "BETTER NIGHTS START WITH UNDERSTANDING", "intro": "Understand your sleep. Find a routine that works for you.",
         "badge": "SLEEP COMPANION", "sample": "Synthetic course records", "choose": "Your record view",
-        "profile": "Profile", "start": "First waking date", "end": "Seven nights, ending", "compare": "Compare previous 7 nights",
-        "apply": "View records", "free": "Viewing records is free. A changed selection starts a fresh conversation.",
+        "profile": "Profile", "profile_help": "Whose sleep we talk about. “I” and “my” in your questions mean this person.", "end": "Up to (waking date)", "compare": "Compare previous 7 nights",
+        "apply": "View records", "free": "Viewing records is free. Changing the profile or dates starts a fresh conversation.",
         "records_ready": "Records updated. The chart panel is now open on the main page.",
         "ai": "Sleep assistant", "ai_hint": "Ask about a pattern or get practical sleep advice.",
         "reset": "Clear conversation", "mean": "Average recorded sleep", "valid": "Valid nights", "coverage": "Record coverage",
@@ -71,8 +71,8 @@ TEXT = {
     "中文": {
         "eyebrow": "从了解睡眠，到找到更好的节奏", "intro": "看懂睡眠变化，找到适合你的改善方法。",
         "badge": "你的睡眠助手", "sample": "课程演示合成数据", "choose": "选择记录",
-        "profile": "记录档案", "start": "首个醒来日期", "end": "连续七夜，结束于", "compare": "与前7夜比较",
-        "apply": "查看记录", "free": "查看记录不调用模型。更改查询后会开始新的对话。",
+        "profile": "记录档案", "profile_help": "当前在聊谁的睡眠。提问里的“我”指的就是这里选的人。", "end": "看到哪一天（醒来日期）", "compare": "与前7夜比较",
+        "apply": "查看记录", "free": "查看记录不调用模型。更换档案或日期后会开始新的对话。",
         "records_ready": "记录已更新，主页面的图表已展开。",
         "ai": "睡眠助手", "ai_hint": "聊聊记录变化，或获取实用的睡眠建议。", "reset": "清空对话",
         "mean": "有效记录平均时长", "valid": "有效夜数", "coverage": "记录覆盖率", "change": "与前期的差值",
@@ -199,9 +199,18 @@ def _sync_controls(view):
         if not view.selection:
             return
         st.session_state["record_profile"] = view.selection["profile_id"]
-        st.session_state["record_start"] = date.fromisoformat(view.selection["start_date"])
+        st.session_state["record_end"] = date.fromisoformat(view.selection["end_date"])
         st.session_state["record_compare"] = view.selection["compare_previous"]
         st.session_state["record_span"] = selection_days(view.selection)
+
+
+def _switch_profile():
+    """Choosing someone in the list takes effect at once; no button to forget."""
+    view = st.session_state.get("dashboard")
+    chosen = st.session_state.get("record_profile")
+    if view is not None and chosen in KNOWN_PROFILES and chosen != view.selection.get("profile_id"):
+        view.switch_profile(chosen)
+        st.session_state["sync_controls"] = True
 
 
 def _chart(result, text):
@@ -496,11 +505,11 @@ def main():
     # window instead of mixing an earlier day's records into this conversation.
     window_end = display_data.display_end_date().isoformat()
     if st.session_state.setdefault("data_window_end", window_end) != window_end:
-        was_mine = st.session_state["dashboard"].selection.get("profile_id") == OWN_PROFILE_ID
+        chosen = st.session_state["dashboard"].selection.get("profile_id")
         st.session_state["dashboard"].reset_chat()
         st.session_state["dashboard"] = DashboardSession(own=own)
-        if was_mine:
-            st.session_state["dashboard"].records_changed()
+        if chosen:
+            st.session_state["dashboard"].switch_profile(chosen)
         st.session_state["data_window_end"] = window_end
         st.session_state["sync_controls"] = True
     view = st.session_state["dashboard"]
@@ -510,8 +519,8 @@ def main():
 
 def _page(view, *, shared):
     _sync_controls(view)
-    initial_start = view.selection.get("start_date")
-    st.session_state.setdefault("record_start", date.fromisoformat(initial_start) if initial_start else None)
+    initial_end = view.selection.get("end_date")
+    st.session_state.setdefault("record_end", date.fromisoformat(initial_end) if initial_end else None)
     st.session_state.setdefault("record_compare", view.selection.get("compare_previous", False))
     st.session_state.setdefault("record_span", selection_days(view.selection) if view.selection else 7)
     _normalize_record_span()
@@ -521,29 +530,35 @@ def _page(view, *, shared):
         text = TEXT[language]
         st.divider()
         st.subheader(text["choose"])
+        if view.selection:
+            st.session_state.setdefault("record_profile", view.selection["profile_id"])
+        profile = st.selectbox(text["profile"], KNOWN_PROFILES, format_func=lambda item: profile_label(item, language),
+                               key="record_profile", on_change=_switch_profile, help=text["profile_help"])
         span_labels = ({1: "单日", 7: "连续七天", 14: "连续十四天"} if language == "中文" else
                        {1: "One day", 7: "Seven days", 14: "Fourteen days"})
         span = st.selectbox("查询范围" if language == "中文" else "Record range", [7, 14, 1],
                             format_func=span_labels.__getitem__,
                             key="record_span", on_change=_normalize_record_span)
         with st.form("record_selection"):
-            profile = st.selectbox(text["profile"], KNOWN_PROFILES, format_func=lambda item: profile_label(item, language), key="record_profile")
-            earliest = min([date(2026, 1, 1), *([st.session_state["record_start"]] if st.session_state["record_start"] else []), *view.own.dates[:1]])
-            start = st.date_input(text["start"], value=None, min_value=earliest,
-                                  max_value=max(berlin_today() - timedelta(days=span - 1), st.session_state["record_start"] or date.min), format="YYYY-MM-DD", key="record_start")
-            span_notes = ({1: "只查询指定的醒来日期。", 7: "查询包含起始日及之后六天。", 14: "查询包含起始日及之后十三天，即完整的两周记录。"} if language == "中文" else
-                          {1: "Queries only the specified waking date.", 7: "Includes the start date and the following six dates.",
-                           14: "Includes the start date and the following 13 dates: the full two weeks of records."})
-            st.caption(span_notes[span])
+            # Every day with a record can be picked, up to today.
+            today, shown = berlin_today(), st.session_state["record_end"]
+            known = view.record_dates(profile) or (today, today)
+            end = st.date_input(text["end"], value=None, min_value=min(known[0], shown or today),
+                                max_value=max(today, shown or today), format="YYYY-MM-DD", key="record_end")
+            span_notes = ({1: "只看这一天醒来的那一晚。", 7: "包含这一天和之前六天。", 14: "包含这一天和之前十三天。"} if language == "中文" else
+                          {1: "Shows only the night you woke from on this date.", 7: "Includes this date and the six before it.",
+                           14: "Includes this date and the 13 before it."})
+            have = (f"有记录的日期：{known[0]} 至 {known[1]}。" if language == "中文" else f"Records run from {known[0]} to {known[1]}.") if view.record_dates(profile) else ""
+            st.caption(span_notes[span] + ("" if language == "中文" or not have else " ") + have)
             # Only a week is compared with the preceding week.
             compare = st.checkbox(text["compare"], key="record_compare", disabled=span != 7)
             apply = st.form_submit_button(text["apply"], key="apply_selection", width="stretch")
         st.caption(text["free"])
         if apply:
-            if start is None:
-                st.warning("请选择一个起始日期。" if language == "中文" else "Choose a first waking date.")
+            if end is None:
+                st.warning("请选择一个日期。" if language == "中文" else "Choose a date.")
             else:
-                view.apply_selection(profile, start.isoformat(), compare, days=span)
+                view.apply_selection(profile, (end - timedelta(days=span - 1)).isoformat(), compare, days=span)
                 st.session_state["records_expanded"] = True
                 st.success(text["records_ready"])
         st.divider()
@@ -579,7 +594,10 @@ def _page(view, *, shared):
     st.session_state["last_view"] = page
     if browser_store.sync(view.own, today=berlin_today(), keep=st.session_state.get("keep_in_browser", True)):
         if view.own:
-            view.records_changed()
+            if view.own.viewing:
+                view.switch_profile(view.own.viewing)  # Chosen before the refresh.
+            else:
+                view.records_changed()
             st.session_state["sync_controls"] = True
         st.rerun()
     if page == "records":
@@ -589,9 +607,11 @@ def _page(view, *, shared):
     if not view.selection:
         pass  # The records can't be read; the notice below says so.
     elif language == "中文":
-        st.caption("正在使用：你自己填写的记录。" if mine else f"正在使用：示例档案 {view.selection['profile_id']}。想问自己的睡眠，可以在“我的记录”里填写。")
+        st.caption("正在使用：你自己填写的记录。" if mine else f"正在使用：示例档案 {view.selection['profile_id']}，问题里的“我”指 {view.selection['profile_id']}。" + (
+            "想问自己的睡眠，在左侧栏把档案换成“我的记录”。" if view.own else "想问自己的睡眠，可以在“我的记录”里填写。"))
     else:
-        st.caption("Using: the records you filled in." if mine else f"Using: sample profile {view.selection['profile_id']}. To ask about your own sleep, fill it in under My records.")
+        st.caption("Using: the records you filled in." if mine else f"Using: sample profile {view.selection['profile_id']}, so “I” means {view.selection['profile_id']}. " + (
+            "To ask about your own sleep, switch the profile to My records in the sidebar." if view.own else "To ask about your own sleep, fill it in under My records."))
     if offered := view.offer():
         # Raised before anything else, because the visitor hasn't asked.
         spoken = "Chinese" if language == "中文" else "English"
