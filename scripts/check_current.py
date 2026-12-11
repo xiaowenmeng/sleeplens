@@ -73,7 +73,7 @@ def replay_week():
     with patch("sleeplens.analysis.load_dataset", return_value=dataset), \
          patch("sleeplens.agent.berlin_today", return_value=TODAY), \
          patch("sleeplens.analysis.berlin_today", return_value=TODAY), \
-         patch("sleeplens.llm.OpenAIClient.complete", side_effect=AssertionError("Paid model prohibited")), \
+         patch("sleeplens.llm.DeepSeekClient.complete", side_effect=AssertionError("Paid model prohibited")), \
          patch("socket.socket.connect", side_effect=AssertionError("Network prohibited")):
         output = analyze_sleep(**selection, today=TODAY)
         assert math.isclose(output["current"]["mean_sleep_min"], expected["current_mean_sleep_min"])
@@ -107,7 +107,7 @@ def run_checks():
         ("missing_record", "synthetic_sleep.json", "records", "这天醒了几次？", query(profile="P02", start="2026-10-24"), None),
         ("compound", "synthetic_sleep.json", "definition", "解释均值的分母规则，并告诉我所选这周平均睡多久。", query(start="2026-10-19", end="2026-10-25"), None),
     ]
-    with patch("sleeplens.llm.OpenAIClient.complete", side_effect=AssertionError("Paid model prohibited")), \
+    with patch("sleeplens.llm.DeepSeekClient.complete", side_effect=AssertionError("Paid model prohibited")), \
          patch("socket.socket.connect", side_effect=AssertionError("Network prohibited")), \
          patch("sleeplens.agent.berlin_today", return_value=TODAY), \
          patch("sleeplens.analysis.berlin_today", return_value=TODAY):

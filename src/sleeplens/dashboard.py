@@ -9,7 +9,7 @@ from sleeplens.analysis import analyze_sleep, berlin_today
 from sleeplens.config import ConfigError, load_settings, load_share_settings
 from sleeplens.data import parse_iso_date
 from sleeplens.data import DETAIL_FIELDS, OWN_PROFILE_ID
-from sleeplens.llm import OpenAIClient, ModelNotConfigured
+from sleeplens.llm import DeepSeekClient, ModelNotConfigured
 from sleeplens.own_records import OwnRecords, using
 from sleeplens.telemetry import redact, save_share_event, save_turn
 from sleeplens.onboarding import default_query
@@ -22,7 +22,7 @@ def create_model():
     settings = load_settings()
     if not settings.has_api_key:
         raise ConfigError("请在服务器本地配置API key；无需在浏览器中输入密钥。")
-    return OpenAIClient(settings), settings
+    return DeepSeekClient(settings), settings
 
 
 class DashboardSession:

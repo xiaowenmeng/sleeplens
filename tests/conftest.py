@@ -23,7 +23,7 @@ def offline_only(monkeypatch):
         return forbidden()
 
     monkeypatch.setattr("socket.socket.connect", local_only)
-    monkeypatch.setattr("sleeplens.llm.OpenAIClient.complete", forbidden)
+    monkeypatch.setattr("sleeplens.llm.DeepSeekClient.complete", forbidden)
 
 
 @pytest.fixture(scope="session", autouse=True)
