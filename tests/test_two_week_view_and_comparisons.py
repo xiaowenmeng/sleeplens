@@ -70,7 +70,7 @@ def test_comparison_question_is_answered_from_both_weeks():
     question = "Did I sleep more or less than the previous week? By how much?"
     result = ChatSession(Client({**WEEK, "compare_previous": True})).ask(question, selected_query=WEEK)
     assert result["status"] == "answered"
-    assert result["answer"].startswith("You slept very slightly more than the previous week, by under a minute a night")
+    assert result["answer"].startswith("You slept about the same as the previous week: under a minute more a night")
     assert "7 hours 18 minutes" in result["answer"] and "previous week it was about 7 hours 17 minutes" in result["answer"]
 
 
@@ -107,7 +107,7 @@ def test_comparison_while_viewing_two_weeks_compares_its_two_weeks():
     assert plan.period == ("2026-11-20", "2026-11-26") and plan.compare_previous is True
     result = ChatSession(Client({**WEEK, "compare_previous": True})).ask(question, selected_query=TWO_WEEKS)
     assert result["status"] == "answered"
-    assert "November 20–26, 2026" in result["answer"] and result["answer"].startswith("You slept very slightly more")
+    assert "November 20–26, 2026" in result["answer"] and result["answer"].startswith("You slept about the same")
 
 
 @pytest.mark.parametrize("question", ["How did I sleep over the past two weeks?", "最近两周睡得怎么样？",

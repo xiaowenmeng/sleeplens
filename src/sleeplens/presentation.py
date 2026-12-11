@@ -164,8 +164,8 @@ def comparison_answer(output, language, *, exact=False, subject=None):
         return (f"比前一周{word}{abs(delta):.1f}分钟，这是平均每晚的差值。" if zh else
                 f"Exactly {abs(delta):.1f} minutes {word} per night than the previous week, on average.")
     if abs(delta) < 1:
-        return (f"{subject or ''}比前一周{word}睡了一点点，平均每晚不到1分钟，几乎一样。" if zh else
-                f"{opening} slept very slightly {word} than the previous week, by under a minute a night. Practically the same.")
+        return (f"{subject or ''}跟前一周睡得几乎一样，平均每晚只{word}了不到1分钟。" if zh else
+                f"{opening} slept about the same as the previous week: under a minute {word} a night.")
     size = int(abs(delta) + .5)
     return (f"{subject or ''}比前一周睡得{word}，平均每晚{word}了约{size}分钟。" if zh else
             f"{opening} slept {word} than the previous week, by about {size} minute{'' if size == 1 else 's'} a night.")

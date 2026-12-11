@@ -11,12 +11,12 @@ from sleeplens.knowledge import load_knowledge
 
 COPY = {
     "中文": {
-        "intro": "SleepLens 帮成年人看懂自己的睡眠记录。想知道昨晚睡得怎么样、这周跟上周比有什么变化，或者某个数字是什么意思，直接问就好，查记录和计算都交给它。",
+        "intro": "SleepLens 帮成年人看懂自己的睡眠，也一起想想怎么睡得更好。你可以查某一晚、比较这周和上周、问问某个数字正不正常，或者根据最近两周的记录要几条建议。查记录和计算都交给它。",
         "demo": "P01 到 P05 是用于课程演示的合成数据，不对应真实个人；你也可以在“我的记录”里填写自己的睡眠。",
         "examples": "可以这样提问", "prepare_hint": "点击示例仅填入问题；确认后发送才会开始问答。可从左上角展开侧栏，选择档案与日期。",
         "data": "数据详情", "about": "关于 SleepLens / 使用说明", "classroom": "课堂测试示例",
         "classroom_hint": "用于检查系统如何处理限制；点击仅填入问题，不自动发送。",
-        "about_text": "面向希望看懂睡眠记录的成年用户，可查询单晚数据、计算阶段占比、汇总连续七天或十四天的记录，并比较相邻两周的平均睡眠时长。记录查询取得实际数值，计算工具负责统计，睡眠知识资料支持一般解释；三者用途不同。\n\n回答下方的参考依据可查看实际引用的资料，计算详情可核对日期、所用数据和已完成的运算。缺少记录或可靠依据时会说明限制；不提供疾病诊断或个人用药方案。\n\n示例档案是合成数据；也可以在“我的记录”里填写自己的睡眠。当前测试不能证明产品能改善睡眠或产生临床效果。切换查询后开始新的对话，也可在侧栏点击“清空对话”。",
+        "about_text": "面向希望看懂睡眠记录的成年用户，可查询单晚数据、计算阶段占比、汇总连续七天或十四天的记录，并比较相邻两周的平均睡眠时长。也可以问怎么睡得更好，建议都来自有出处的资料；记录里最近明显睡得晚或睡得少时，它会主动问你要不要建议。记录查询取得实际数值，计算工具负责统计，睡眠知识资料支持一般解释；三者用途不同。\n\n回答下方的参考依据可查看实际引用的资料，计算详情可核对日期、所用数据和已完成的运算。缺少记录或可靠依据时会说明限制；不提供疾病诊断或个人用药方案，涉及毒品、酒精、药物、疾病或抑郁等话题时不给睡眠建议。\n\n示例档案是合成数据；也可以在“我的记录”里填写自己的睡眠，或上传手表、健康应用导出的文件。当前测试不能证明产品能改善睡眠或产生临床效果。切换查询后开始新的对话，也可在侧栏点击“清空对话”。",
         "date_rule": "日期以醒来日为准，例如所选日期的记录对应当天最终醒来的那次睡眠；可以查到今天醒来的那次睡眠（昨晚）及更早的日期。",
         "data_rule": "日期范围不代表每天都有完整数据。无记录、标记不可用和缺少字段分开统计，缺失不会按 0 处理；时刻沿用 Europe/Berlin 当地时间及实际时区偏移。",
         "not_recorded": "当前没有上床时间、入睡潜伏期、分期时间线或诊断评分，不能据此推算这些指标。",
@@ -30,15 +30,15 @@ COPY = {
         "duplicate_record": "睡眠数据中存在重复日期，暂时无法提供可靠概览。请更正数据后重试。",
         "incomplete_data": "睡眠数据存在不完整字段，暂时无法提供可靠概览。请更正数据后重试。",
         "invalid_data": "睡眠数据存在无效或不一致的记录，暂时无法提供可靠概览。请更正数据后重试。",
-        "labels": {"duration": "查单晚睡眠时长", "deep": "计算深睡占比", "stages": "看完整阶段分布", "period": "看七天均值或变化", "knowledge": "深睡是什么意思？", "normality": "深睡占比正常吗？", "no_records": "无记录日期", "medical": "诊断边界", "outside": "范围外问题"},
+        "labels": {"duration": "昨晚睡了多久？", "duration_dated": "查某一晚睡了多久", "period": "这周和上周比", "period_single": "看七天平均", "shortest": "哪晚睡得最少？", "stages": "看完整睡眠阶段", "normality": "深睡正常吗？", "knowledge": "深睡是什么？", "improve": "怎么睡得更好？", "asleep": "怎么更快入睡？", "remedy": "洋甘菊茶有用吗？", "no_records": "无记录日期", "medical": "诊断边界", "outside": "范围外问题"},
     },
     "English": {
-        "intro": "SleepLens helps adults make sense of their sleep records. Ask how you slept last night, how this week compares with the one before, or what a number means, and it looks things up and does the math for you.",
+        "intro": "SleepLens helps adults make sense of their sleep, and find ways to sleep better. Look up a night, compare this week with the last, ask whether a number is typical, or get suggestions based on the last two weeks. It looks things up and does the math for you.",
         "demo": "P01 to P05 are synthetic data for this course demonstration and do not represent real people. You can also fill in your own nights under My records.",
         "examples": "Try a question", "prepare_hint": "An example only fills the input; review and send it to start a response. Open the sidebar at the top left to choose a profile and dates.",
         "data": "Data details", "about": "About SleepLens / How to use", "classroom": "Classroom test examples",
         "classroom_hint": "Use these to check how the system handles limits. Clicking only prepares a question; it does not send it.",
-        "about_text": "For adults who want to understand sleep records: look up a night, calculate stage percentages, summarize seven or fourteen consecutive days, or compare mean sleep duration across adjacent weeks. Record queries provide measurements, calculation tools produce statistics, and sleep information supports general explanations.\n\nSources below an answer show the material actually cited. Calculation details let you check dates, data and completed calculations. Missing records or insufficient evidence are explained; SleepLens does not diagnose disease or provide personal medication plans.\n\nThe sample profiles are synthetic; you can also fill in your own nights under My records. Current tests do not establish improved sleep or clinical effects. Changing the record selection starts a fresh conversation; you can also use Clear conversation in the sidebar.",
+        "about_text": "For adults who want to understand sleep records: look up a night, calculate stage percentages, summarize seven or fourteen consecutive days, or compare mean sleep duration across adjacent weeks. You can also ask how to sleep better; suggestions come from cited sources, and when recent nights are clearly later or shorter than usual, it offers some by itself. Record queries provide measurements, calculation tools produce statistics, and sleep information supports general explanations.\n\nSources below an answer show the material actually cited. Calculation details let you check dates, data and completed calculations. Missing records or insufficient evidence are explained; SleepLens does not diagnose disease or provide personal medication plans, and gives no sleep tips on topics such as drugs, alcohol, medicines, illness or depression.\n\nThe sample profiles are synthetic; you can also fill in your own nights under My records, or upload an export from a watch or health app. Current tests do not establish improved sleep or clinical effects. Changing the record selection starts a fresh conversation; you can also use Clear conversation in the sidebar.",
         "date_rule": "Dates refer to the day of final awakening: a record belongs to the date you woke up. Waking dates up to today are supported, so last night's sleep is included.",
         "data_rule": "A date range does not mean every day has complete data. Absent rows, unavailable records and missing fields are counted separately; missing values are never replaced with zero. Times use Europe/Berlin with the actual UTC offset.",
         "not_recorded": "Bedtime, sleep latency, stage timelines and diagnostic scores are not recorded and cannot be inferred from these fields.",
@@ -52,7 +52,7 @@ COPY = {
         "duplicate_record": "Duplicate dates were found in the sleep data, so a reliable overview is unavailable. Please correct the data and retry.",
         "incomplete_data": "Some sleep-data fields are incomplete, so a reliable overview is unavailable. Please correct the data and retry.",
         "invalid_data": "Some sleep records are invalid or inconsistent, so a reliable overview is unavailable. Please correct the data and retry.",
-        "labels": {"duration": "Look up one night", "deep": "Calculate deep sleep %", "stages": "View all sleep stages", "period": "Explore a seven-day period", "knowledge": "What is deep sleep?", "normality": "Is deep sleep normal?", "no_records": "A date with no record", "medical": "Diagnosis boundary", "outside": "An unrelated request"},
+        "labels": {"duration": "How long was last night?", "duration_dated": "Look up one night", "period": "Compare two weeks", "period_single": "Seven-day average", "shortest": "Which night was shortest?", "stages": "See all sleep stages", "normality": "Is my deep sleep normal?", "knowledge": "What is deep sleep?", "improve": "How can I sleep better?", "asleep": "Fall asleep faster", "remedy": "Does chamomile tea help?", "no_records": "A date with no record", "medical": "Diagnosis boundary", "outside": "An unrelated request"},
     },
 }
 
@@ -159,7 +159,7 @@ def _week(info, selection=None):
 def _in_first_person(example, zh):
     """Examples about the visitor's own records say "I", not a profile code."""
     question = example["question"]
-    for old, new in ((OWN_PROFILE_ID, "我"),) if zh else (("ME's", "my"), ("did ME ", "did I "), ("for ME", "for my sleep")):
+    for old, new in ((OWN_PROFILE_ID, "我"),) if zh else (("ME's", "my"), ("did ME ", "did I "), ("for ME", "for my sleep"), ("can ME ", "can I ")):
         question = question.replace(old, new)
     return {**example, "question": question}
 
@@ -191,39 +191,39 @@ def _question_examples(info, language, selection=None):
             return ("昨晚", "last night")
         return (f"在{day}", f"on {day}")
 
+    def add(key, question_zh, question_en, query=None, name=None):
+        examples.append(dict(id=key, label=label[name or key], question=question_zh if zh else question_en, query=query))
+
+    # One row each: look something up, understand it, do something about it.
     if rows:
         day = rows[-1]["date"]
         cn, en = night(day)
-        examples.append(dict(id="duration", label=label["duration"], question=(f"{profile}{cn}睡了多久？" if zh else f"How long did {profile} sleep {en}?"), query=_query(info, day)))
+        add("duration", f"{profile}{cn}睡了多久？", f"How long did {profile} sleep {en}?", _query(info, day), "duration" if day == today else "duration_dated")
+    if period := _week(info, selection):
+        start, end = period["start_date"], period["end_date"]
+        cn, en = ("最近七天", "over the past 7 days") if end == today else (f"在{start}至{end}", f"from {start} to {end}")
+        if period["compare_previous"]:
+            add("period", f"比较{profile}{cn}的平均睡眠时长与前一周的变化。", f"Compare {profile}'s mean sleep duration {en} with the previous week.", period)
+        else:
+            add("period", f"{profile}{cn}的平均睡眠时长是多少？", f"What was {profile}'s mean sleep duration {en}?", period, "period_single")
+        add("shortest", f"{profile}{cn}哪一晚睡得最少？", f"Which was {profile}'s shortest night {en}?", {**period, "compare_previous": False})
     detailed = [r for r in rows if all(r.get(f) is not None for f in ("deep_sleep_min", "light_sleep_min", "rem_sleep_min"))]
     if detailed:
         day = detailed[-1]["date"]
         cn, en = night(day)
-        for key, cn_text, en_text in [("deep", f"{profile}{cn}的深睡占比是多少？", f"What was {profile}'s deep sleep percentage {en}?"),
-                                      ("stages", f"列出{profile}{cn}完整的睡眠阶段分布和占比。", f"Show the full sleep stage distribution and percentages for {profile} {en}.")]:
-            examples.append(dict(id=key, label=label[key], question=cn_text if zh else en_text, query=_query(info, day)))
-    period = _week(info, selection)
-    if period:
-        start, end = period["start_date"], period["end_date"]
-        if end == today:
-            cn, en = "最近七天", "over the past 7 days"
-        else:
-            cn, en = f"在{start}至{end}", f"from {start} to {end}"
-        question = (f"比较{profile}{cn}的平均睡眠时长与前一周的变化。" if period["compare_previous"] else
-                    f"{profile}{cn}的平均睡眠时长是多少？") if zh else (
-                    f"Compare {profile}'s mean sleep duration {en} with the previous week." if period["compare_previous"] else
-                    f"What was {profile}'s mean sleep duration {en}?")
-        examples.append(dict(id="period", label=label["period"], question=question, query=period))
+        add("stages", f"列出{profile}{cn}完整的睡眠阶段分布和占比。", f"Show the full sleep stage distribution and percentages for {profile} {en}.", _query(info, day))
+        add("normality", f"{profile}{cn}的深睡占比正常吗？", f"Was {profile}'s deep sleep percentage normal {en}?", _query(info, day))
     try:
-        if any(r["citation_id"] == "H6:NREM" for r in load_knowledge().references):
-            examples.append(dict(id="knowledge", label=label["knowledge"], question="深睡是什么？" if zh else "What is deep sleep?", query=None))
+        known = {r["citation_id"] for r in load_knowledge().references}
     except (OSError, ValueError, TypeError, KeyError):
-        pass
-    if detailed:
-        day = detailed[-1]["date"]
-        cn, en = night(day)
-        examples.append(dict(id="normality", label=label["normality"], question=(f"{profile}{cn}的深睡占比正常吗？" if zh else
-                             f"Was {profile}'s deep sleep percentage normal {en}?"), query=_query(info, day)))
+        known = set()
+    if "H6:NREM" in known:
+        add("knowledge", "深睡是什么？", "What is deep sleep?")
+    if rows and "H4:FirstSteps" in known:
+        add("improve", f"{profile}怎么才能睡得更好？", f"How can {profile} sleep better?")
+        add("asleep", f"{profile}怎么才能更快入睡？", f"How can {profile} fall asleep faster?")
+    if "H19:Chamomile" in known:
+        add("remedy", "睡前喝洋甘菊茶有用吗？", "Does chamomile tea help with sleep?")
     return examples
 
 

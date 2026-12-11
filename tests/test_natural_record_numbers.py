@@ -121,7 +121,7 @@ def test_a_real_numeric_error_still_falls_back_to_a_compact_record_table():
     assert "999" not in result["answer"] + result["verified_record_facts"]
     assert "|" in result["verified_record_facts"]
     assert "437.7" in result["verified_record_facts"] and "437.1" in result["verified_record_facts"]
-    assert "7/7" in result["verified_record_facts"] and "very slightly more" in result["verified_record_facts"]
+    assert "7/7" in result["verified_record_facts"] and "about the same as the previous week" in result["verified_record_facts"]
     assert "could not be verified" not in result["answer"]
 
 
