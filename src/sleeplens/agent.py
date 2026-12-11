@@ -11,7 +11,8 @@ from uuid import uuid4
 
 from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall
 
-from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today
+from sleeplens import display_data, limits, own_records
+from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today, stage_nights
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
 from sleeplens.conversation_memory import ConversationMemory, compare_records, recall_kind
@@ -22,24 +23,25 @@ from sleeplens.answer_validation import (
     review_health_text, supported_answer_blocks, validate_record_text,
     validate_interpretation,
 )
-from sleeplens.data import PROFILE_IDS, parse_iso_date
-from sleeplens import display_data
+from sleeplens.data import KNOWN_PROFILES, OWN_PROFILE_ID, parse_iso_date
 from sleeplens.date_resolution import two_nights
+from sleeplens.glossary import definition_reply
 from sleeplens.failure_display import add_verified_fallback, period_limit_text, scoped_record, expected_record_scope, plain_lookup, stage_assessment_reply
 from sleeplens.judgment import reading_hints
 from sleeplens.knowledge import load_knowledge, normalize_citation_format
-from sleeplens.llm import ModelError
+from sleeplens.llm import ModelError, ModelNotConfigured
 from sleeplens.product_rules import explain_blank_and_valid_zero, explain_product_rules
 from sleeplens.record_grounding import normalize_record_format
-from sleeplens.query_policy import QueryPlan, explain_unavailable_measurement, plan_query, search_query
+from sleeplens.query_policy import QueryPlan, names_own_records, explain_unavailable_measurement, plan_query, search_query
 from sleeplens.presentation import render_facts
+from sleeplens.sleep_report import only_report, report_reply
 from sleeplens.relevance import mistaken_premise, premise_sentence, relevance_problem
 from sleeplens.response_planning import build_response_plan, planned_tools, refine_query_plan, unpack_arguments
 from sleeplens.experience_context import pending_questions, scoped_experience
 from sleeplens.tools import ANALYZE_TOOL_NAME, ANALYZE_TOOL_SCHEMA, SEARCH_TOOL_NAME, SEARCH_TOOL_SCHEMA, dispatch_tool
 from sleeplens.reply_policy import (
     classify_request, boundary_reply, message as policy_message, policy_trace, record_issue,
-    stage_response_scope, medical_boundary_reply, application_composes,
+    stage_response_scope, medical_boundary_reply, application_composes, _clauses,
 )
 
 
@@ -75,7 +77,7 @@ def settle_lookup(arguments, plan, selection, question):
         start, end = wanted["period"]
     else:
         start, end = given.get("start_date"), given.get("end_date")
-    if profile not in PROFILE_IDS or not start or not end:
+    if profile not in KNOWN_PROFILES or not start or not end:
         return arguments  # Nothing reliable to settle on; the tool explains the gap.
     details = {"awakenings", "awake", "deep", "light", "rem", "stages", "sleep_onset", "wake_time"}
     if _span_days({"start_date": start, "end_date": end}) != 7 or plan.compare_previous is False:
@@ -115,6 +117,28 @@ def prepared_lookups(question, plan, selection, history_record, *, has_passages=
         lookups.append((SEARCH_TOOL_NAME, {"query": search_query(question, plan)}))
     return [ChatCompletionMessageToolCall(id="prepared-" + uuid4().hex, type="function", function={
         "name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}) for name, arguments in lookups]
+
+
+def own_record_hint(result, retained, language):
+    """Where to fill in what the visitor's own records turned out to lack."""
+    record = next((event["result"] for event in reversed(result["tool_events"])
+                   if event["tool"] == ANALYZE_TOOL_NAME and isinstance(event.get("result"), dict)), retained) or {}
+    plan, zh = result["query_plan"], language == "Chinese"
+    if record.get("profile_id") != OWN_PROFILE_ID or plan.get("task") not in {"records", "combined"} or not record.get("current"):
+        return None
+    if record["status"] == "no_data":
+        return ("你可以在页面上方的“我的记录”里补上这段时间的睡眠，存好后再问我。" if zh else
+                "You can fill that in under **My records** at the top of the page, then ask me again.")
+    if set(plan.get("metrics") or ()) & {"deep", "light", "rem", "stages"} and not stage_nights(record["current"]):
+        return ("如果手表上有深睡和 REM 的分钟数，可以在“我的记录”里补填。" if zh else
+                "If your watch shows deep and REM minutes, you can add them under **My records**.")
+    if (record.get("profile_age") is None and (result.get("reply_policy") or {}).get("reason") == "stage_normality"
+            and set(plan.get("metrics") or ()) & {"deep", "rem", "stages"}):
+        return ("在“我的记录”里填上年龄（20到60岁），我就可以对照一般成年人的范围。" if zh else
+                "If you add your age under **My records**, I can compare it with what's typical for ages 20 to 60.")
+    if result["answer_validation"].get("fallback") == "measure_judgment" and record.get("profile_age") is None and re.search(r"适用的年龄|an age in that range|one that fits here", result["answer"]):
+        return "可以在“我的记录”里填上年龄。" if zh else "You can add your age under **My records**."
+    return None
 
 
 class ChatSession:
@@ -212,10 +236,32 @@ class ChatSession:
             return None
         return record
 
+    def _limit_reply(self, question, plan):
+        """(validation status, reply) when no source or record can answer this."""
+        language = self._language
+        if reply := limits.unknown_profile_reply(question, language):
+            return "unknown_profile", reply
+        if limits.beyond_reference_age(question) and plan.task != "definition":
+            return "age_outside_references", limits.age_reply(language)
+        missing = limits.unrecorded(question)
+        if missing and not plan.metrics and not plan.report and not re.search(r"睡了?(?:多久|多长)|\bhow (?:long|much) (?:did|have|do) i sle", question, re.I):
+            return "not_in_records", limits.unrecorded_reply(missing, language)
+        if not self._conversation.entries or not plan.metrics:
+            if self._conversation.asks_the_rest(question):
+                return "stage_definition", policy_message("stage_definition", language)
+        return None
+
     def ask(self, question: str, *, selected_query: dict | None = None, evaluation_fixture: bool = False) -> dict:
         """Answer one question and remember it for the rest of the session."""
         started = time.monotonic()
-        asked = self._conversation.spell_out(question) if isinstance(question, str) and len(question) <= 160 else question
+        asked, self._span, self._lead = question, None, ""
+        if isinstance(question, str) and len(question) <= 400:
+            if rest := self._conversation.the_rest(question):
+                asked, self._lead = rest
+            elif span := limits.span_request(question):
+                asked, self._span = span.question, span
+            elif len(question) <= 160:
+                asked = self._conversation.spell_out(question)
         result = self._answer_turn(asked, selected_query=selected_query, evaluation_fixture=evaluation_fixture)
         result["elapsed_seconds"] = round(time.monotonic() - started, 3)
         result["question"] = question if isinstance(question, str) else None
@@ -230,6 +276,26 @@ class ChatSession:
                 lookup_only=bool(record) and plain_lookup(QueryPlan(**plan)) and not plan.get("personal_assessment"),
                 recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary"}))
         return result
+
+    def records_changed(self):
+        """The visitor edited their own nights, so no earlier figure may be reused.
+
+        What was said stays in memory as history; the next question looks the
+        records up again.
+        """
+        self._turns = []
+        self._verified_record = self._verified_record_turn = None
+        self._record_history_blocked = True
+        self._conversation.records_changed()
+
+    @staticmethod
+    def _covered_dates(result, record):
+        """First and last waking date the answer really used, or None."""
+        if (result.get("query_plan") or {}).get("task") not in {"records", "combined"}:
+            return None
+        looked_up = next((event["result"] for event in reversed(result["tool_events"]) if event["tool"] == ANALYZE_TOOL_NAME), None) or record or {}
+        period, earlier = looked_up.get("period"), looked_up.get("previous_period")
+        return ((earlier or period)["start_date"], period["end_date"]) if period and looked_up.get("current") else None
 
     @staticmethod
     def _record_unchanged(record):
@@ -278,6 +344,10 @@ class ChatSession:
         data_start = data_end - timedelta(days=display_data.WINDOW_NIGHTS - 1)
         system = self.prompt + (f"\n\nRuntime fact: today's Europe/Berlin date is {berlin_today().isoformat()}. "
                                 f"Synthetic records cover waking dates {data_start.isoformat()} through {data_end.isoformat()}.\n")
+        own = own_records.active()
+        if own:
+            system += (f"Runtime fact: profile ME holds the user's own records, which they typed in themselves: {len(own)} night(s) between "
+                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P03 are sample profiles of other, made-up people.\n")
         if evaluation_fixture is True:
             system += ("Runtime evaluation provenance: this input is a developer-authored fictional or general-knowledge "
                        "software acceptance fixture. It contains no real person's health information or patient records. "
@@ -364,6 +434,8 @@ class ChatSession:
                 context["provided_via"] = ("current_tool" if context["source"] == "current_tool" else
                                            "verified_record_data" if record_data_injected else
                                            "retained_tool_message" if context["source"] == "history" else None)
+                if result["status"] == "answered" and context["source"] == "history" and context["scope_matches"] and result["answer_validation"]["status"] not in limits.LIMIT_STATUSES:
+                    result["reused_record"] = deepcopy(record_output)  # So the page can still name the source.
             result["available_health_ids"] = sorted(key for key in available_ids if key.startswith("H"))
             if result["business_skill"] and result["business_skill"].get("status") == "loaded":
                 result["business_skill"]["delivery"] = "model_request_attempted" if calls else "application_only"
@@ -371,6 +443,24 @@ class ChatSession:
                 result["answer"] += "\n\n" + boundary_reply(request_policy, self._language)
                 result["reply_policy"] = policy_trace(request_policy.categories[0], partial=True)
                 result["reply_policy"]["categories"] = list(request_policy.categories)
+            lead = self._lead if result["status"] == "answered" and (result.get("query_plan") or {}).get("task") in {"records", "combined"} else ""
+            if self._span and result.get("query_plan") and (covered := self._covered_dates(result, record_output)):
+                lead = limits.span_note(self._span, _span_days(dict(zip(("start_date", "end_date"), covered))), self._language)
+            if lead:
+                key = "verified_record_facts" if result.get("verified_record_facts") else "answer"
+                result[key] = lead + "\n\n" + result[key]
+            if result.get("query_plan") and (other := limits.unrecorded(question)) and not plan.unavailable_measurement and (
+                    plan.task in {"records", "combined"} and result["answer_validation"]["status"] != "not_in_records"):
+                result["answer"] += "\n\n" + limits.unrecorded_reply(other, self._language, alone=False)
+            if result.get("query_plan") and (result.get("recovered_error") or result["error"]) and result["answer_validation"]["status"] != "glossary":
+                # "How much deep sleep did I get, and what is deep sleep?" when only
+                # the AI failed: the definition doesn't depend on it.
+                for clause in _clauses(question):
+                    if defined := definition_reply(clause, self._language, tip=False):
+                        result["answer"] += "\n\n" + defined[0]
+                        available_ids.update(defined[1])
+            if result.get("query_plan") and (hint := own_record_hint(result, record_output, self._language)):
+                result["answer"] += "\n\n" + hint
             displayed = result["answer"] + "\n" + result.get("verified_record_facts", "")
             result["citation_check"] = self.knowledge.check_citations(displayed, available_ids=available_ids)
             if accepted_turn is not None:
@@ -386,7 +476,7 @@ class ChatSession:
         def recover_lookup():
             """Fetch the requested records when the model never managed to."""
             nonlocal record_output
-            if (plan.task not in {"records", "combined"} or plan.application_dialogue or plan.unsupported_window
+            if (plan.task not in {"records", "combined"} or plan.application_dialogue
                     or (result["error"] or {}).get("code") in {"invalid_question", "invalid_fixture_flag", "invalid_selection", "date_clarification"}
                     or history_record is not None):
                 return
@@ -431,7 +521,7 @@ class ChatSession:
                 }:
                     raise ValueError
                 if (type(selected_query["profile_id"]) is not str
-                        or selected_query["profile_id"] not in PROFILE_IDS
+                        or selected_query["profile_id"] not in KNOWN_PROFILES
                         or type(selected_query["compare_previous"]) is not bool
                         or (parse_iso_date(selected_query["end_date"]) - parse_iso_date(selected_query["start_date"])).days not in {0, 6, 13}):
                     raise ValueError
@@ -446,12 +536,19 @@ class ChatSession:
             """ "Last night or the night before?" needs two records, not one period."""
             nights = two_nights(question, today=berlin_today())
             profile = plan.profile_id or (selected_query or {}).get("profile_id")
-            if (not nights or not profile or plan.causality_question or plan.wants_improvement or len(set(re.findall(r"p0[123]", question, re.I))) > 1
+            people = sorted({name.upper() for name in re.findall(r"p0[123]", question, re.I)})
+            if people and own_records.active() and names_own_records(question):
+                people.append(OWN_PROFILE_ID)
+            night = plan.period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
+            # "Did I sleep longer than P01 last night?" is one night for two people.
+            pairs = ([(person, night[0]) for person in people] if len(people) == 2 and night[0] and night[0] == night[1] else
+                     [(profile, day) for day in nights] if nights and len(people) < 2 else None)
+            if (not pairs or not profile or plan.causality_question or plan.wants_improvement
                     or not re.search(r"对比|比较|相比|比起来|更|差别|区别|一样|\b(?:compar\w+|versus|vs|than|differ\w*|same)\b|\bor\b", question, re.I)):
                 return None
             records = []
-            for night in nights:
-                query = {"profile_id": profile, "start_date": night, "end_date": night, "compare_previous": False}
+            for person, night in pairs:
+                query = {"profile_id": person, "start_date": night, "end_date": night, "compare_previous": False}
                 output = dispatch_tool(ANALYZE_TOOL_NAME, query)
                 result["tool_events"].append({"tool": ANALYZE_TOOL_NAME, "tool_call_id": "two-nights-" + uuid4().hex, "initiated_by": PREFETCH,
                     "executed": output["status"] != "invalid_input", "validated_arguments": query, "result": output})
@@ -490,7 +587,11 @@ class ChatSession:
             introduction = identity_reply(self._language) + "\n\n" if plan.intro_requested else ""
             if plan.date_error == "missing_month":
                 return fail("date_clarification", introduction + (f"你说的是哪个月的这一天呢？给我一个完整日期就行，比如{berlin_today().isoformat()}。" if self._language == "Chinese" else f"Which month do you mean? A full date works best, such as {berlin_today().isoformat()}."))
-            return fail("date_clarification", introduction + ("这个日期我没看明白，所以还没去查。可以给我一个具体日期，或者连续七天、十四天的起止日期。" if self._language == "Chinese" else "I couldn't make sense of that date, so I haven't looked anything up. Try a single date, or a 7- or 14-day range."))
+            reason = {"unsupported_range": ("我一次只能看1天、连续7天或连续14天，这个范围对不上。", "I can look at a single day, 7 days in a row or 14 days in a row, and that range is a different length."),
+                      "invalid_date": ("日历上没有这个日期。", "That date isn't on the calendar.")}.get(
+                          plan.date_error, ("这个日期我没看明白，所以还没去查。", "I couldn't make sense of that date, so I haven't looked anything up."))
+            return fail("date_clarification", introduction + reason[0 if self._language == "Chinese" else 1] + (
+                "可以给我一个具体日期，或者连续七天、十四天的起止日期。" if self._language == "Chinese" else " Try a single date, or a 7- or 14-day range."))
         target_profile = plan.profile_id or (selected_query or {}).get("profile_id")
         if record_output and target_profile and target_profile != record_output["profile_id"] and not recalled:
             plan = plan_query(question, today=berlin_today(), selected_query=selected_query)
@@ -637,6 +738,12 @@ class ChatSession:
             result["citation_check"] = self.knowledge.check_citations(reply, available_ids=available_ids)
             current.append({"role": "assistant", "content": reply})
             return accept(reply)
+        if not request_policy.categories and (defined := definition_reply(question, self._language)):
+            result["answer_validation"]["status"] = "glossary"
+            result["application_citations"] = defined[1]
+            result["reply_policy"] = policy_trace("definition", "glossary")
+            current.append({"role": "assistant", "content": defined[0]})
+            return accept(defined[0])
         if plan.experience_reply and experience_context["association"] == "needs_clarification":
             reply = ("你说的是哪一天的睡眠呀？告诉我日期，我把你的感受和那晚的记录放在一起看。" if self._language == "Chinese" else
                      "Which night are you thinking of? Give me the date and I'll look at how you felt alongside that night's record.")
@@ -654,12 +761,31 @@ class ChatSession:
             result["citation_check"] = self.knowledge.check_citations(text, available_ids=available_ids)
             current.append({"role": "assistant", "content": text})
             return accept(text)
-        if plan.unsupported_window:
-            text = ("这么长的时间段我还看不了，目前可以看一天、连续七天或十四天。告诉我想看哪几天，或者直接用页面上选好的日期。" if self._language == "Chinese"
-                    else "That's a longer stretch than I can look at. I can do one day, seven days or fourteen days. Tell me which dates, or use the ones selected on the page.")
-            result["answer_validation"]["status"] = "scope_clarification"
+        if limit := self._limit_reply(question, plan):
+            status, text = limit
+            category = {"unknown_profile": "data_missing", "not_in_records": "data_missing", "age_outside_references": "knowledge_insufficient"}.get(status)
+            if category:
+                result["reply_policy"] = policy_trace(category, status)
+            result["answer_validation"]["status"] = status
+            result["citation_check"] = self.knowledge.check_citations(text, available_ids=available_ids)
             current.append({"role": "assistant", "content": text})
             return accept(text)
+        if plan.report and only_report(question):
+            if history_record is None:
+                query = settle_lookup({}, plan, selected_query or {}, question)
+                output = dispatch_tool(ANALYZE_TOOL_NAME, query) if query else None
+                if output:
+                    result["tool_events"].append({"tool": ANALYZE_TOOL_NAME, "tool_call_id": "report-" + uuid4().hex, "initiated_by": PREFETCH,
+                        "executed": output["status"] != "invalid_input", "validated_arguments": query, "result": output})
+                    record_output = output if output.get("current") and output["status"] in USABLE_RESULTS else None
+                    self._remember_record_result(output, plan, selected_query or {})
+            written = report_reply(record_output, plan, self._language) if record_output else None
+            if written or result["tool_events"]:
+                text = written[0] if written else record_issue(record_output, result["tool_events"][-1]["result"], plan, self._language)[2]
+                result["application_citations"] = written[1] if written else []
+                result["answer_validation"].update(status="application_report", fallback="application_report")
+                current.append({"role": "assistant", "content": text})
+                return accept(text)
         if plan.special_population and plan.task in {"health", "combined"}:
             applies = re.search(r"适用|能用|一样吗|\b(?:apply|applies|same|suitable|valid)\b", question, re.I)
             text = (("不能直接套用。" if self._language == "Chinese" else "No, not directly. ") if applies else "") + ("我手上的资料主要讲一般成年人，没有针对你说的这种情况的依据，硬套成人建议不合适。这个最好问问相关的医生或专业人员。" if self._language == "Chinese"
@@ -714,6 +840,9 @@ class ChatSession:
                     result["model_calls"].append(call_record)
                     try:
                         response = self.client.complete(messages, tools, timeout=remaining)
+                    except ModelNotConfigured:
+                        result["model_calls"].pop()  # Nothing was sent.
+                        raise
                     except ModelError:
                         call_record["status"] = "error"
                         raise
@@ -922,7 +1051,10 @@ class ChatSession:
                 no_requested_records = bool(record_output and (
                     not record_output["current"]["valid_nights"] or
                     (set(plan.metrics) & {"sleep_onset", "wake_time", "awakenings", "awake", "deep", "light", "rem", "stages"}
-                     and not record_output["current"].get("detail_nights", 0))))
+                     and not record_output["current"].get("detail_nights", 0)) or
+                    (set(plan.metrics) & {"deep", "light", "rem", "stages"}
+                     and not set(plan.metrics) & {"mean", "sleep_onset", "wake_time", "awakenings", "awake"}
+                     and not stage_nights(record_output["current"]))))
                 facts_only = not re.sub(r"\[[BH]\d+:[A-Za-z0-9_-]+\]", "", message.content.replace(SUMMARY_TOKEN, "")).strip(" \t\n。.!，,")
                 if no_requested_records and facts_only and not has_health_citation:
                     needs_health = False
@@ -1060,6 +1192,6 @@ class ChatSession:
                 return accept(final_answer)
             return fail("model_limit", "达到本轮最多3次模型请求的限制，未获得最终回答。")
         except ModelError as exc:
-            return fail("model_error", str(exc))
+            return fail("model_not_configured" if isinstance(exc, ModelNotConfigured) else "model_error", str(exc))
         except (ValueError, TypeError, AttributeError, KeyError, OSError):
             return fail("invalid_response", "模型或工具响应格式异常，未生成可靠回答。")

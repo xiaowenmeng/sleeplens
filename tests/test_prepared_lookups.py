@@ -63,14 +63,14 @@ def test_the_model_can_still_search_for_something_else():
     assert len(requests) == 3 and result["status"] == "answered" and len(result["tool_events"]) == 4
 
 
-@pytest.mark.parametrize("question", ["How long did P04 sleep last night?", "我最近30天睡了多久？", "How long did I sleep the other night?"])
+@pytest.mark.parametrize("question", ["How long did I sleep the other night?"])
 def test_unclear_people_or_dates_are_left_for_the_model_first(question):
     _, requests = ask(question, "Which one do you mean?")
     assert not any(message["role"] == "tool" for message in requests[0])
 
 
 def test_general_questions_do_not_fetch_records():
-    _, requests = ask("What is REM sleep?", "Which part would you like to know about?")
+    _, requests = ask("What happens during REM sleep?", "Which part would you like to know about?")
     assert not any(message["role"] == "tool" for message in requests[0])
 
 

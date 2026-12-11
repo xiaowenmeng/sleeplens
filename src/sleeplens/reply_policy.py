@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from sleeplens.data import OWN_PROFILE_ID
 from sleeplens.judgment import judged_measure
 from sleeplens.presentation import friendly_date, friendly_range, night_label, sleep_length
 from sleeplens.risk_screening import normalize, screen
@@ -95,9 +96,29 @@ TEXT = {
         "抱歉，这次睡眠记录读取失败了，请稍后再试。等的时候也可以先问问我各项指标是什么意思。",
         "Sorry, I couldn't read your sleep records just now. Please try again in a little while. In the meantime, I can explain what any of the metrics mean.",
     ),
-    "service_failure": (
-        "抱歉，刚才没能把这个问题答完，麻烦稍后再试一次。页面上的睡眠记录还是可以照常看的。",
-        "Sorry, I didn't manage to finish that one. Please try again in a moment; your sleep records on the page are still there to look at.",
+    "ai_unreachable": (
+        "抱歉，回答这类问题要用到AI服务，现在连不上，所以这个暂时答不了，请稍后再问一次。记录里的数字我照样能查，比如“这周睡得怎么样”或“昨晚深睡多少”。",
+        "Sorry, I can't answer that right now: it needs the AI service, and I couldn't reach it. Please ask again in a little while. I can still look up your own numbers, like \"How did I sleep this week?\" or \"How much deep sleep did I get last night?\"",
+    ),
+    "ai_not_set_up": (
+        "抱歉，回答这类问题要用到AI服务，但这个网站还没有接上（缺少API密钥），所以我答不了。记录里的数字我照样能查，比如“这周睡得怎么样”或“昨晚深睡多少”。",
+        "Sorry, I can't answer that: it needs the AI service, which isn't set up on this copy of the site (no API key). I can still look up your own numbers, like \"How did I sleep this week?\" or \"How much deep sleep did I get last night?\"",
+    ),
+    "took_too_long": (
+        "抱歉，这个问题花的时间太长，我先停下来了。可以再问一次，或者拆成小一点的问题，比如只问某一晚或某一项。",
+        "Sorry, that one took too long, so I stopped. Please ask again, or try a smaller question, such as one night or one measure.",
+    ),
+    "no_reliable_answer": (
+        "抱歉，这个问题我没能得出可靠的回答，不想随便说。可以换个说法，或者问得具体一点，比如哪一晚、哪一项。",
+        "Sorry, I couldn't put together an answer to that one that I'd trust. Try wording it differently or being more specific, such as which night or which measure.",
+    ),
+    "unclear_or_outside": (
+        "我没看出这和你的睡眠有什么关系，可能是我没看懂，也可能超出了我的范围：我只能回答睡眠方面的问题。可以换个说法，或者试试“这周睡得怎么样”“昨晚深睡多少”。",
+        "I'm not sure how that relates to your sleep. I may have misread it, or it may be outside what I can help with, which is sleep only. Try putting it another way, or ask something like \"How did I sleep this week?\" or \"How much deep sleep did I get last night?\"",
+    ),
+    "stage_definition": (
+        "睡着的时间分成三种：深睡、浅睡和REM（快速眼动睡眠）。所以不是深睡的部分，就是浅睡或REM；夜里醒着的时间另外记，不算在睡眠里。[B1:ProductStages]告诉我想看哪一晚，我可以把各阶段的时长列出来。",
+        "Your sleep is recorded in three stages: deep, light and REM. So any sleep that isn't one of them is one of the other two, and time spent awake is recorded separately. [B1:ProductStages] Tell me which night you'd like and I'll list the minutes for each stage.",
     ),
     "knowledge_read_failure": (
         "抱歉，睡眠资料这会儿读不出来，我先不乱解释。你可以先看看记录，或者稍后再问我一次。",
@@ -303,6 +324,14 @@ def classify_request(question, *, urgent_context=False, answering_check_in=False
     return RequestPolicy(tuple(dict.fromkeys(categories)), "；".join(remaining) if categories else question, medical)
 
 
+def unanswered_key(code, *, off_topic=False):
+    """Why there is no answer, in terms the visitor can act on."""
+    if off_topic:
+        return "unclear_or_outside"
+    return {"model_not_configured": "ai_not_set_up", "model_error": "ai_unreachable",
+            "turn_timeout": "took_too_long"}.get(code, "no_reliable_answer")
+
+
 def boundary_reply(policy, language):
     if policy.categories == ("emergency",):
         return message(URGENT_REPLIES.get(policy.reason, "emergency"), language)
@@ -404,7 +433,7 @@ def comparison_available(record):
     """An available completed data window, not a promise of a completed comparison."""
     available = record.get("available_period") or {}
     try:
-        known_details = sum((record.get(scope) or {}).get("detail_nights", 0) for scope in ("current", "previous"))
+        known_details = sum(stats.get("stage_nights", stats.get("detail_nights", 0)) for stats in (record.get("current"), record.get("previous")) if stats)
         return known_details >= 2 and (date.fromisoformat(available["end_date"]) - date.fromisoformat(available["start_date"])).days >= 6
     except (KeyError, TypeError, ValueError):
         return False
@@ -471,7 +500,7 @@ def stage_values(plan, record, language):
             numerator, denominator = row.get(field), row.get("sleep_min")
             if numerator is None or denominator is None:
                 if numerator is None:
-                    missing.add(label + ("时长" if zh else " minutes"))
+                    missing.add(cn + "时长" if zh else (en if en == "REM" else en.lower()) + " minutes")
                 if denominator is None:
                     missing.add("总睡眠时长" if zh else "total sleep duration")
                 continue
@@ -576,7 +605,9 @@ def record_issue(record, raw, plan, language):
             reason = "unavailable_record" if rows and all(r.get("record_state") == "unavailable_record" for r in rows) else "no_records"
             return "data_missing", reason, data_gap_reply(reason, language, label=label)
         if stage_question(plan):
-            _, missing, invalid = stage_values(plan, record, language)
+            values, missing, invalid = stage_values(plan, record, language)
+            if values and period["start_date"] != period["end_date"]:
+                missing = []  # Some nights have stages; the answer says how many were counted.
             if invalid or missing:
                 reason = "invalid_fields" if invalid else "missing_fields"
                 if invalid == ["总睡眠时长" if language == "Chinese" else "total sleep duration"] and any(
@@ -590,19 +621,43 @@ def record_issue(record, raw, plan, language):
         fields = {required[metric] for metric in plan.metrics if metric in required}
         if "stages" in plan.metrics:
             fields.update({"deep_sleep_min", "light_sleep_min", "rem_sleep_min"})
-        missing = [field for field in FIELD_LABELS if field in fields and any(
-            row.get("sleep_valid") and row.get(field) is None
-            for row in (record.get("daily_records") or {}).get("current") or [])]
+        valid = [row for row in (record.get("daily_records") or {}).get("current") or [] if row.get("sleep_valid")]
+        missing = [field for field in FIELD_LABELS if field in fields and valid and all(row.get(field) is None for row in valid)]
         if missing:
             return "data_missing", "missing_fields", data_gap_reply("missing_fields", language, label=label,
                                                                       fields=field_labels(missing, language))
     return None
 
 
+def _record_events(result):
+    """Record lookups of this turn, or the earlier one its answer was built on."""
+    events = [event for event in result.get("tool_events", []) if event.get("tool") == "analyze_sleep"]
+    return events or ([{"tool": "analyze_sleep", "result": result["reused_record"]}] if result.get("reused_record") else [])
+
+
+def record_sources(result, language):
+    """Which sleep records an answer used, in words: whose, which dates, how complete."""
+    zh, lines = language == "Chinese", []
+    for event in _record_events(result):
+        out = event.get("result") or {}
+        if out.get("status") not in {"ok", "partial_data", "no_data"} or not out.get("current"):
+            continue
+        whose = (("你自己填的睡眠记录" if zh else "Sleep records you entered") if out["profile_id"] == OWN_PROFILE_ID else
+                 f"{out['profile_id']}的睡眠记录（示例数据）" if zh else f"{out['profile_id']} sleep records (sample data)")
+        for scope, dates in (("current", "period"), ("previous", "previous_period")):
+            stats, period = out.get(scope), out.get(dates)
+            if not stats or not period:
+                continue
+            found, asked = stats["valid_nights"], stats["expected_nights"]
+            lines.append(f"{whose}，{friendly_range(period['start_date'], period['end_date'], language)}，{asked}晚里有{found}晚的记录" if zh else
+                         f"{whose}, {friendly_range(period['start_date'], period['end_date'], language)}, {found} of {asked} night{'' if asked == 1 else 's'} recorded")
+    return list(dict.fromkeys(lines))
+
+
 def public_calculations(result):
     """Allowlist successful values; never expose exceptions, prompts or tool JSON."""
     details = []
-    for event in result.get("tool_events", []):
+    for event in _record_events(result):
         out = event.get("result") or {}
         usable = any((out.get(scope) or {}).get("valid_nights") for scope in ("current", "previous"))
         if event.get("tool") != "analyze_sleep" or out.get("status") not in {"ok", "partial_data"} or not usable:

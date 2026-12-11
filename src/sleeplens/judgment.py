@@ -128,6 +128,9 @@ _NO_STANDARD = {
     "awakenings": (("夜里醒几次算正常，并没有统一的标准，更要看醒了能不能很快再睡着、白天困不困。", "There's no set number that counts as normal; getting back to sleep easily and feeling okay during the day matter more."), "H8:NightWaking"),
     "sleep_onset": (("几点睡没有统一的标准，每天时间差不多更重要。", "There's no single right time to fall asleep; keeping it consistent matters more."), "H2:Schedule"),
     "wake_time": (("几点醒没有统一的标准，每天时间差不多更重要。", "There's no single right time to wake up; keeping it consistent matters more."), "H2:Schedule"),
+    # Only reached when no age, or one outside the sources, is on record.
+    "duration": (("一般建议是给18到60岁成年人的，这里没有适用的年龄，我就不拿它来评判了。", "The general advice I have is for ages 18 to 60, and I don't have an age in that range here, so I won't judge it against that."), "H1:AdultDuration"),
+    "awake": (("清醒时长的参考范围跟年龄有关，这里没有适用的年龄，我就不拿它来评判了。", "The reference range for time awake depends on age, and I don't have one that fits here, so I won't judge it against that."), "H12:AwakeTime"),
     "light": (("浅睡没有可靠的通用范围可以对照。", "I don't have a reliable general range for light sleep."), "H12:StageLimits"),
 }
 

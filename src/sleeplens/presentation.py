@@ -208,10 +208,15 @@ def render_detail_facts(output, requested, language, *, daily=False, include_mea
     """Render extended measurements without having the model copy numbers."""
     zh = language == "Chinese"
     stats = output["current"]
-    count = stats.get("detail_nights", 0)
+    stages_only = not set(requested) - {"deep", "light", "rem", "stages"}
+    staged = stats.get("stage_nights", stats.get("detail_nights", 0))
+    count = staged if stages_only else stats.get("detail_nights", 0)
     dates = output.get("period") or {}
     if not count:
         span = friendly_range(dates["start_date"], dates["end_date"], language)
+        if stats.get("detail_nights", 0):
+            return (f"{span}的记录里没有填睡眠阶段，所以深睡、浅睡和 REM 都看不了。" if zh else
+                    f"The records for {span} don't include sleep stages, so I can't show deep, light or REM sleep.")
         text = (f"{span}没有可用的详细记录，这几项暂时算不出来。" if zh else
                 f"There are no usable detailed records for {span}, so I can't work these out.")
         available = output.get("available_period")
@@ -240,6 +245,8 @@ def render_detail_facts(output, requested, language, *, daily=False, include_mea
         note = (f"{expected}晚里有{count}晚的详细记录，缺的没有算进去。" if zh else
                 f"That's based on the {count} of {expected} nights with detailed records; the missing ones aren't counted.")
         text += ("" if zh or not text else " ") + note
+    if not stages_only and staged < count and set(requested) & {"deep", "light", "rem", "stages"}:
+        text += (f"其中{staged}晚填了睡眠阶段。" if zh else f" {staged} of those nights include sleep stages.")
     if daily:
         fields = {"sleep_onset": "sleep_onset", "wake_time": "wake_time", "awakenings": "night_awakenings",
                   "awake": "awake_min", "deep": "deep_sleep_min", "light": "light_sleep_min", "rem": "rem_sleep_min"}

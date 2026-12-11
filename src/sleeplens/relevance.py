@@ -233,7 +233,7 @@ def cause_reply(question, record, language, *, subject=None):
     return gap.join(lines), cites
 
 
-def overview_reply(record, language, *, subject=None, caveat=False):
+def overview_reply(record, language, *, subject=None, caveat=False, dated=True):
     """(text, citations) for "how was it?": a read in words, then the key values."""
     zh, person = language == "Chinese", who(subject, language)
     period, stats = record.get("period") or {}, record.get("current") or {}
@@ -250,16 +250,19 @@ def overview_reply(record, language, *, subject=None, caveat=False):
         label = f"{span}这段时间" if zh else f"Over {span}"
     if slept is None:
         return None
+    if not dated:
+        label = ""  # The dates already stand in a title above.
     short, broken = slept < 420, awake is not None and awake >= 45
     thing = ("这晚" if one_night else "这段时间") if zh else ("night" if one_night else "stretch")
     if zh:
         read = f"{thing}{'偏短，中途也醒得比较久' if short and broken else '睡得偏短' if short else '时长够，但中途清醒得比较久' if broken else '看着挺安稳'}。"
-        fact = f"{label}，{person}{'' if one_night else '平均每晚'}睡了{sleep_length(slept, language)}" + (f"，中途共清醒{int(awake + .5)}分钟" if awake is not None else "") + "。"
+        fact = f"{label + '，' if label else ''}{person}{'' if one_night else '平均每晚'}睡了{sleep_length(slept, language)}" + (f"，中途共清醒{int(awake + .5)}分钟" if awake is not None else "") + "。"
     else:
         kind = "short and broken" if short and broken else "short" if short else "long enough but broken" if broken else "settled"
         read = f"It looks like a {kind} {thing}." if kind != "long enough but broken" else f"The {thing} was long enough, but broken."
         be = "was" if subject else "were"
-        fact = (f"{label}, {person} slept {sleep_length(slept, language)}{'' if one_night else ' a night on average'}" +
+        opening = f"{label}, {person}" if label else person[0].upper() + person[1:]
+        fact = (f"{opening} slept {sleep_length(slept, language)}{'' if one_night else ' a night on average'}" +
                 (f" and {be} awake for {int(awake + .5)} minute{'' if int(awake + .5) == 1 else 's'} in between" if awake is not None else "") + ".")
     if not caveat:
         return ("" if zh else " ").join((read, fact)), []

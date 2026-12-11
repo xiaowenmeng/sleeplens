@@ -11,20 +11,20 @@ import pandas as pd
 import altair as alt
 import streamlit as st
 
-from sleeplens import display_data
+from sleeplens import browser_store, display_data, own_records, records_page
 from sleeplens.analysis import berlin_today
 from sleeplens.config import ConfigError, load_share_settings
 from sleeplens.dashboard import DashboardSession, chart_rows, selection_days
 from sleeplens.knowledge import load_knowledge
 from sleeplens.presentation import usage_line
-from sleeplens.reply_policy import public_calculations
-from sleeplens.data import PROFILE_IDS
+from sleeplens.reply_policy import public_calculations, record_sources
+from sleeplens.data import KNOWN_PROFILES, OWN_PROFILE_ID
 from sleeplens.onboarding import (
     COPY as GUIDE, data_catalogue, metric_rows, computed_rows, question_examples, classroom_examples,
 )
 
 
-APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1"
+APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v1"
 
 
 TEXT = {
@@ -58,7 +58,7 @@ TEXT = {
         "send_hint": "Send a message to start · English or 中文", "usage_hint": "Only sending a question uses model credits.",
         "sources": "Sources behind this answer", "tools": "Calculation & tool details", "library": "Sleep knowledge library",
         "library_note": "Sources include CDC, NIH/NHLBI, NHS, AASM and scoped manufacturer documentation.",
-        "structural": "Open the original source for more context.",
+        "original": "open the original", "checked": "checked", "figures": "Figures used",
         "error": "Something went wrong working that out.", "prompt_error": "The assistant couldn't start. Please check the server settings.",
         "calls": "Model requests", "tokens": "Tokens", "seconds": "seconds", "tool_count": "Tool requests",
         "trace_error": "The model ran, but the local trace was not saved. Do not resend just to create a log.",
@@ -98,7 +98,7 @@ TEXT = {
         "send_hint": "发送消息，开始对话 · 支持中文与 English", "usage_hint": "仅在发送问题时使用模型额度。",
         "sources": "参考依据", "tools": "计算依据与工具结果", "library": "睡眠知识库",
         "library_note": "包含CDC、NIH/NHLBI、NHS、AASM及注明适用产品的厂商说明。",
-        "structural": "可以打开原文了解更多背景。",
+        "original": "查看原文", "checked": "核对日期", "figures": "用到的数据",
         "error": "无法计算所请求的记录。", "prompt_error": "AI 解读未能启动，请检查服务器配置。",
         "calls": "模型请求", "tokens": "Tokens", "seconds": "秒", "tool_count": "工具请求",
         "trace_error": "模型已运行，但日志保存失败。不要仅为补日志而重复发送。",
@@ -145,6 +145,8 @@ h3 { font-size: 1.1rem !important; font-weight:600 !important; }
 .st-key-apply_selection button:hover { background:#294438; color:#fff; }
 [data-testid="stExpander"] { background:#fffefa; border-radius:14px; border-color:#e0e4da; }
 .st-key-record_panel { margin-top:1.5rem; }
+.st-key-browser_store { position:absolute; height:0; overflow:hidden; }
+.st-key-save_entry button, .st-key-open_chat button { background:#36574a; color:#fff; border:none; }
 @media (max-width:640px) {
  .block-container { padding-top:3rem; padding-left:1rem; padding-right:1rem; }
  .st-key-hero { padding:1.5rem 0 .5rem; }
@@ -163,6 +165,21 @@ h3 { font-size: 1.1rem !important; font-weight:600 !important; }
 }
 </style>
 """
+
+
+VIEWS = {"English": {"chat": "Sleep assistant", "records": "My records"}, "中文": {"chat": "睡眠助手", "records": "我的记录"}}
+
+
+def profile_label(profile_id, language):
+    if profile_id != OWN_PROFILE_ID:
+        return profile_id
+    return "我的记录" if language == "中文" else "My records"
+
+
+def _keep_view():
+    # Clicking the open tab again deselects it; stay where we are instead.
+    if st.session_state.get("view_mode") is None:
+        st.session_state["view_mode"] = st.session_state.get("last_view", "chat")
 
 
 def _change_language():
@@ -322,7 +339,7 @@ def _turn(turn, text):
                                 "wants_analysis", "sleep_overview", "personal_assessment", "wants_improvement")))
             if not records_only:
                 if not turn.get("reply_policy") and text is TEXT["English"] and (turn.get("error") or {}).get("code") == "model_error":
-                    st.warning("Sorry, I didn't manage to finish that one. Your sleep records are still here to look at.")
+                    st.warning("Sorry, the AI service couldn't be reached. Your sleep records are still here to look at.")
                 else:
                     st.warning(turn["answer"])
             if turn.get("verified_record_facts"):
@@ -331,18 +348,22 @@ def _turn(turn, text):
         if usage:
             st.caption(usage)
         refs = turn["citation_check"]["references"]
-        if refs:
-            with st.expander(text["sources"]):
-                for number, ref in enumerate(refs, 1):
-                    st.markdown(f"**[{number}] {ref['title']}**")
-                    st.caption(f"{ref['version']} · checked {ref['checked_at']}")
-                    st.write(ref["text"])
-                    if ref["source_url"]:
-                        st.link_button(ref["source_id"] + " · original", ref["source_url"])
-                st.caption(text["structural"])
+        records = record_sources(turn, "Chinese" if text is TEXT["中文"] else "English")
         calculations = public_calculations(turn)
-        if calculations:
+        if refs or records or calculations:
+            # One place for everything behind an answer: its sources, then the figures.
             with st.expander(text["tools"]):
+                if refs or records:
+                    st.markdown(f"**{text['sources']}**")
+                for line in records:
+                    st.markdown("- " + line)
+                for number, ref in enumerate(refs, 1):
+                    link = f" · [{text['original']}]({ref['source_url']})" if ref["source_url"] else ""
+                    st.markdown(f"**[{number}] {ref['title']}**{link}")
+                    st.caption(f"{ref['version']} · {text['checked']} {ref['checked_at']}")
+                    st.write(ref["text"])
+                if calculations:
+                    st.markdown(f"**{text['figures']}**")
                 for calculation in calculations:
                     st.json(calculation, expanded=False)
         if turn.get("trace_warning"):
@@ -433,7 +454,9 @@ def main():
             st.title("SleepLens · Preview")
             st.markdown("**Before you start**")
             st.info(
-                "- The sleep records here are synthetic and don't belong to any real person.\n"
+                "- The sample sleep records are synthetic and don't belong to any real person.\n"
+                "- Nights you fill in under My records are kept in your browser, not saved on our server. "
+                "The ones needed for an answer are sent to the AI service below.\n"
                 "- Please use made-up scenarios only. Don't enter real health or personal details about yourself or anyone else.\n"
                 "- Your questions are sent to a third-party AI model service to generate answers.\n"
                 "- We keep only usage logs without your conversation text (such as timing, status and usage) "
@@ -446,11 +469,12 @@ def main():
                 st.rerun()
             st.stop()
     st.markdown(CSS, unsafe_allow_html=True)
+    own = st.session_state.setdefault("own_records", own_records.OwnRecords())
     if "dashboard" not in st.session_state or st.session_state.get("product_revision") != APP_BEHAVIOR_REVISION:
         previous = st.session_state.get("dashboard")
         if previous is not None:
             previous.reset_chat()
-        st.session_state["dashboard"] = DashboardSession()
+        st.session_state["dashboard"] = DashboardSession(own=own)
         if previous is not None and previous.selection:
             st.session_state["dashboard"].apply_selection(previous.selection["profile_id"], previous.selection["start_date"], previous.selection["compare_previous"], days=selection_days(previous.selection))
             st.session_state["sync_controls"] = True
@@ -460,11 +484,19 @@ def main():
     # window instead of mixing an earlier day's records into this conversation.
     window_end = display_data.display_end_date().isoformat()
     if st.session_state.setdefault("data_window_end", window_end) != window_end:
+        was_mine = st.session_state["dashboard"].selection.get("profile_id") == OWN_PROFILE_ID
         st.session_state["dashboard"].reset_chat()
-        st.session_state["dashboard"] = DashboardSession()
+        st.session_state["dashboard"] = DashboardSession(own=own)
+        if was_mine:
+            st.session_state["dashboard"].records_changed()
         st.session_state["data_window_end"] = window_end
         st.session_state["sync_controls"] = True
     view = st.session_state["dashboard"]
+    with own_records.using(own):
+        _page(view, shared=sharing.enabled)
+
+
+def _page(view, *, shared):
     _sync_controls(view)
     initial_start = view.selection.get("start_date")
     st.session_state.setdefault("record_start", date.fromisoformat(initial_start) if initial_start else None)
@@ -483,8 +515,9 @@ def main():
                             format_func=span_labels.__getitem__,
                             key="record_span", on_change=_normalize_record_span)
         with st.form("record_selection"):
-            profile = st.selectbox(text["profile"], PROFILE_IDS, key="record_profile")
-            start = st.date_input(text["start"], value=None, min_value=min(date(2026, 1, 1), st.session_state["record_start"] or date(2026, 1, 1)),
+            profile = st.selectbox(text["profile"], KNOWN_PROFILES, format_func=lambda item: profile_label(item, language), key="record_profile")
+            earliest = min([date(2026, 1, 1), *([st.session_state["record_start"]] if st.session_state["record_start"] else []), *view.own.dates[:1]])
+            start = st.date_input(text["start"], value=None, min_value=earliest,
                                   max_value=max(berlin_today() - timedelta(days=span - 1), st.session_state["record_start"] or date.min), format="YYYY-MM-DD", key="record_start")
             span_notes = ({1: "只查询指定的醒来日期。", 7: "查询包含起始日及之后六天。", 14: "查询包含起始日及之后十三天，即完整的两周记录。"} if language == "中文" else
                           {1: "Queries only the specified waking date.", 7: "Includes the start date and the following six dates.",
@@ -528,13 +561,32 @@ def main():
             st.selectbox("Language / 语言", ["English", "中文"], key="header_language",
                          index=["English", "中文"].index(language), on_change=_change_language,
                          label_visibility="collapsed")
+    st.session_state.setdefault("view_mode", "chat")
+    page = st.segmented_control("View", ["chat", "records"], format_func=VIEWS[language].__getitem__, key="view_mode",
+                                on_change=_keep_view, label_visibility="collapsed") or "chat"
+    st.session_state["last_view"] = page
+    if browser_store.sync(view.own, today=berlin_today(), keep=st.session_state.get("keep_in_browser", True)):
+        if view.own:
+            view.records_changed()
+            st.session_state["sync_controls"] = True
+        st.rerun()
+    if page == "records":
+        records_page.render(view, language, shared=shared)
+        return
+    mine = view.selection.get("profile_id") == OWN_PROFILE_ID
+    if not view.selection:
+        pass  # The records can't be read; the notice below says so.
+    elif language == "中文":
+        st.caption("正在使用：你自己填写的记录。" if mine else f"正在使用：示例档案 {view.selection['profile_id']}。想问自己的睡眠，可以在“我的记录”里填写。")
+    else:
+        st.caption("Using: the records you filled in." if mine else f"Using: sample profile {view.selection['profile_id']}. To ask about your own sleep, fill it in under My records.")
     info = data_catalogue(view.selection.get("profile_id", "P01"), today=berlin_today())
     _first_use_header(info, language, bool(view.turns))
     _example_buttons(info, language, view.selection)
     with st.container(key="record_panel"):
         with st.expander(text["record_panel"], expanded=False, key="records_expanded", on_change="rerun"):
             if result["period"]:
-                st.caption(f"{result['profile_id']} · {result['period']['start_date']} — {result['period']['end_date']}")
+                st.caption(f"{profile_label(result['profile_id'], language)} · {result['period']['start_date']} — {result['period']['end_date']}")
             _statistics(result, text)
     _first_use_details(info, language)
     conversation = st.container(key="conversation")

@@ -3,7 +3,10 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sleeplens.data import DETAIL_FIELDS, DataQualityError, PROFILE_IDS, SleepDataset, load_dataset, parse_iso_date
+from sleeplens.data import (
+    DETAIL_FIELDS, KNOWN_PROFILES, OWN_PROFILE_ID, STAGE_FIELDS, DataQualityError, SleepDataset, load_dataset, parse_iso_date,
+)
+from sleeplens.own_records import with_own_records
 
 
 SCHEMA_VERSION = "sleep-analysis-v2"
@@ -14,6 +17,11 @@ SUPPORTED_NIGHTS = (1, 7, 14)  # One night, one week, or the whole two-week disp
 
 def berlin_today() -> date:
     return datetime.now(ZoneInfo("Europe/Berlin")).date()
+
+
+def current_dataset() -> SleepDataset:
+    """The demo profiles plus the nights this visitor entered, if any."""
+    return with_own_records(load_dataset())
 
 
 def _period(start: date, end: date) -> dict:
@@ -36,7 +44,7 @@ def _stats(dataset: SleepDataset, profile_id: str, start: date, scope: str, nigh
                       **{name: getattr(record, name, None) if valid else None for name in DETAIL_FIELDS}})
         if valid:
             values.append(minutes)
-            if all(getattr(record, name, None) is not None for name in DETAIL_FIELDS):
+            if all(getattr(record, name, None) is not None for name in DETAIL_FIELDS[:4]):
                 detail_records.append(record)
             if minutes == 0:
                 warnings.append({"code": "zero_value_requires_verification", "period": scope,
@@ -59,6 +67,7 @@ def detail_statistics(records, *, nights=7):
     Wake times use midnight. Elapsed durations are validated in UTC upstream.
     """
     count = len(records)
+    staged = [r for r in records if all(getattr(r, name) is not None for name in STAGE_FIELDS)]
     def clock(field, boundary):
         if not count:
             return None
@@ -69,10 +78,17 @@ def detail_statistics(records, *, nights=7):
         minute = (int(sum(offsets) / count + .5) + boundary) % 1440
         return f"{minute // 60:02d}:{minute % 60:02d}"
     return {"detail_nights": count, "detail_coverage": count / nights,
+            # Only present when some nights were entered without sleep stages.
+            **({"stage_nights": len(staged)} if len(staged) < count else {}),
             "mean_sleep_onset": clock("sleep_onset", 720), "mean_wake_time": clock("wake_time", 0),
             "total_night_awakenings": sum(r.night_awakenings for r in records) if count else None,
-            **{f"mean_{name}": sum(getattr(r, name) for r in records) / count if count else None
-               for name in DETAIL_FIELDS[2:]}}
+            **{f"mean_{name}": sum(getattr(r, name) for r in rows) / len(rows) if rows else None
+               for names, rows in ((DETAIL_FIELDS[2:4], records), (STAGE_FIELDS, staged)) for name in names}}
+
+
+def stage_nights(stats) -> int:
+    """Nights with deep, light and REM minutes; self-entered nights may lack them."""
+    return (stats or {}).get("stage_nights", (stats or {}).get("detail_nights", 0))
 
 
 def analyze_sleep(profile_id: str, start_date: str, end_date: str,
@@ -97,8 +113,8 @@ def analyze_sleep(profile_id: str, start_date: str, end_date: str,
         result.update(status=status, error={"code": code, "message": message})
         return result
 
-    if type(profile_id) is not str or profile_id not in PROFILE_IDS:
-        return fail("invalid_input", "unknown_profile", "Choose one synthetic profile: P01, P02 or P03.")
+    if type(profile_id) is not str or profile_id not in KNOWN_PROFILES:
+        return fail("invalid_input", "unknown_profile", "Choose one profile: P01, P02, P03, or ME for the user's own records.")
     if type(compare_previous) is not bool:
         return fail("invalid_input", "invalid_compare_previous", "compare_previous must be a boolean.")
     try:
@@ -123,7 +139,7 @@ def analyze_sleep(profile_id: str, start_date: str, end_date: str,
         # Today's waking date is last night's sleep, which has already ended.
         return fail("unsupported_period", "period_not_finished", "Only periods ending on or before today's waking date can be analyzed.")
     try:
-        dataset = load_dataset()
+        dataset = current_dataset()
     except DataQualityError as exc:
         failed = fail("data_quality_error", exc.code, str(exc))
         if exc.fields:
@@ -132,6 +148,7 @@ def analyze_sleep(profile_id: str, start_date: str, end_date: str,
     except OSError:
         return fail("tool_error", "dataset_unavailable", "The local dataset could not be read; no statistics were computed.")
     result["dataset_version"] = dataset.version
+    result["synthetic"] = profile_id != OWN_PROFILE_ID
     result["profile_age"] = next(profile.age for profile in dataset.profiles if profile.profile_id == profile_id)
     available = [row.record_date for row in dataset.records if row.profile_id == profile_id]
     result["available_period"] = _period(min(available), max(available)) if available else None

@@ -233,7 +233,7 @@ def unpack_arguments(arguments):
 
 def refine_query_plan(plan, proposal, question):
     """Refinement cannot remove explicit facts, dates, constraints or scope gates."""
-    if plan.application_dialogue or plan.unsupported_window:
+    if plan.application_dialogue:
         return plan
     required = set(proposal["evidence"])
     intent = proposal["intent"]

@@ -147,7 +147,7 @@ def test_following_general_knowledge_question_keeps_its_source_and_explanation()
     answer = "Deep sleep is a non-REM sleep stage.[H6:NREM]"
     session = ChatSession(Client(evidence(), search, answer))
     assert "21.2%" in session.ask("2026-11-23深睡占比多少？", selected_query=DAY)["answer"]
-    result = session.ask("What is deep sleep?", selected_query=DAY)
+    result = session.ask("What happens during deep sleep?", selected_query=DAY)
     assert result["answer"] == answer and "calculations" not in result
     assert [r["citation_id"] for r in result["citation_check"]["references"]] == ["H6:NREM"]
 

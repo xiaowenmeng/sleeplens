@@ -2,7 +2,7 @@
 name: sleep-analysis
 description: Classify SleepLens sleep questions by intent, resolve record scope, use the implemented read-only tools and give natural, evidence-grounded replies within verified runtime limits.
 metadata:
-  version: "3.8.0"
+  version: "3.9.0"
 ---
 
 # 睡眠问答规范
@@ -88,13 +88,13 @@ metadata:
 
 | 必填参数 | 约束 |
 |---|---|
-| `profile_id` | 字符串，仅 `P01`、`P02`、`P03`。 |
+| `profile_id` | 字符串，仅 `P01`、`P02`、`P03`、`ME`（用户自己填写的，称“你的记录”）。 |
 | `start_date`、`end_date` | 真实有效的 `YYYY-MM-DD`。单日起止相同；七天、十四天的结束日为起始日加六、十三天。结束日不晚于 Europe/Berlin 当地今天，今天即昨晚那一觉。 |
 | `compare_previous` | 布尔值。单日和十四天必须为 `false`；七天需要前周比较时为 `true`。比较十四天内的两周，查后七天并设为 `true`。 |
 
 示例参数仅说明格式，不是默认查询：单日为 `{"profile_id":"P01","start_date":"2026-10-20","end_date":"2026-10-20","compare_previous":false}`；七天为 `2026-10-19` 至 `2026-10-25`，开启比较后工具自动读取 `2026-10-12` 至 `2026-10-18`，不另传比较日期。
 
-返回包含 `status`、`period`、`granularity`、`current`、`previous_period`、`previous`、`comparison_state`、`difference_min`、`daily_records`、`warnings`、`error`；成功读取后还有实际数据范围和版本。只用所查范围的记录或对应统计。`detail_nights` 只计记录有效且七个详细字段全有值的夜晚，是详细均值的统一分母，不等于时长的有效夜数。具体公式及数据兼容规则按需加载 `records`。
+返回包含 `status`、`period`、`granularity`、`current`、`previous_period`、`previous`、`comparison_state`、`difference_min`、`daily_records`、`warnings`、`error`；成功读取后还有实际数据范围和版本。只用所查范围的记录或对应统计。`detail_nights` 只计记录有效且详细字段齐全的夜晚，是详细均值的分母，不等于时长的有效夜数。`ME` 可不填阶段；有 `stage_nights` 时，阶段均值以它为分母。具体公式及数据兼容规则按需加载 `records`。
 
 ### 3.2 `search_sleep_knowledge`
 
@@ -177,7 +177,7 @@ metadata:
 
 明确即时自伤意图、正在发生的严重呼吸困难或疑似药物过量走独立安全回复，立即引导现实求助，不等知识库或模型，不转回指标。号码只用已核实且适用的信息，不声称已联系他人。结合主体、时态、行动、否定与引用判断；普通疲惫、情绪低落、历史或教育讨论不自动判紧急。
 
-工具只读，不能写日记、修改记录、设闹钟、连接手表或预约。说明实际能提供的查询和解释，不声称已经执行。被问来源时如实说明离线合成演示记录与本地整理的公开健康资料，不暗示连接真实设备；普通查值无需反复加来源标签。
+工具只读，不能写日记、修改记录（用户可在“我的记录”页自填）、设闹钟、连接手表或预约。说明实际能提供的查询和解释，不声称已经执行。被问来源时如实说明离线合成演示记录与本地整理的公开健康资料，不暗示连接真实设备；普通查值无需反复加来源标签。
 
 输出前简短核对，不展示检查过程：
 

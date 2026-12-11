@@ -119,7 +119,8 @@ def test_general_questions_and_negative_feelings_are_not_urgent_or_medical_refus
     client = Client(ModelError("offline"))
     result = ChatSession(client).ask(question, selected_query=WEEK)
     assert result.get("reply_policy", {}).get("category") not in {"emergency", "medical_boundary", "out_of_scope"}
-    assert client.calls == 1
+    # A plain definition is answered from the sources without the model.
+    assert client.calls == (0 if question.endswith("是什么？") else 1)
 
 
 def test_normal_record_lookup_still_passes_without_a_fallback():
@@ -296,7 +297,7 @@ def test_record_failures_have_distinct_reasons(monkeypatch, fault, category, rea
     ("2026-10-22深睡占比正常吗？", lambda: Client(call(), "深睡已达标。", "深睡已达标。"), True, True),
     ("我的睡眠怎么样？", lambda: Client(ModelError("SECRET /private/path token=canary")), True, True),
     ("深睡是什么？", lambda: Client(call("search_sleep_knowledge", {"query": "deep sleep"}),
-                              "深睡属于非快速眼动睡眠阶段。[H6:NREM]"), True, False),
+                              "深睡属于非快速眼动睡眠阶段。[H6:NREM]"), True, True),
 ])
 def test_frontend_only_displays_actual_sources_calculations_and_safe_messages(monkeypatch, tmp_path, question, client, has_sources, has_details):
     monkeypatch.chdir(tmp_path)
@@ -305,8 +306,10 @@ def test_frontend_only_displays_actual_sources_calculations_and_safe_messages(mo
     app.chat_input[0].set_value(question).run()
     assert not app.exception and not app.error
     labels = [e.label for e in app.expander]
-    assert ("Sources behind this answer" in labels) is has_sources
+    assert "Sources behind this answer" not in labels  # They sit inside the details dropdown.
     assert ("Calculation & tool details" in labels) is has_details
+    inside = "\n".join(m.value for e in app.expander if e.label == "Calculation & tool details" for m in e.markdown)
+    assert ("Sources behind this answer" in inside) is has_sources
     displayed = "\n".join(str(b.value) for kind in [app.markdown, app.caption, app.warning, app.json] for b in kind)
     assert "SECRET" not in displayed and "canary" not in displayed and "/private/path" not in displayed
     assert "依据校验失败" not in displayed and "APPLICATION VALIDATION" not in displayed

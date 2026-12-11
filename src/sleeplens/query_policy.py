@@ -4,6 +4,8 @@ import re
 from dataclasses import asdict, dataclass, replace
 from datetime import date, timedelta
 
+from sleeplens import own_records
+from sleeplens.data import OWN_PROFILE_ID, PROFILE_IDS
 from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.application_dialogue import application_dialogue_kind, product_field_kind, split_introduction
 from sleeplens.date_resolution import explicit_period
@@ -11,6 +13,7 @@ from sleeplens.experience_context import feedback_fields
 from sleeplens.product_rules import asks_blank_or_zero
 from sleeplens.relevance import asks_cause
 from sleeplens.reply_policy import named_stage_metrics
+from sleeplens.sleep_report import asks_report
 
 
 def matches(term, text):
@@ -49,6 +52,25 @@ def answer_subject(text, previous, followup):
     return None
 
 
+# "the records I entered", "我自己填的数据": names the visitor's own records.
+_OWN_RECORDS = re.compile(
+    r"\bmy own (?:sleep )?(?:records?|data|entries|nights?|sleep|numbers)\b|\b(?:records?|data|nights?|numbers|entries|sleep) (?:that )?(?:i|i've|i have) (?:just )?(?:entered|added|logged|filled in|typed|recorded|put in)\b|\bwhat i (?:just )?(?:entered|logged|filled in)\b|"
+    r"我自己(?:的)?(?:睡眠)?(?:记录|数据|睡眠)|我(?:自己|刚才|刚刚|刚)?(?:填|录|输入|添加|记录)(?:的|了的|写的|入的|进去的)")
+_FIRST_PERSON = re.compile(
+    r"\bmy\b|\bmine\b|\b(?:i|i'm|i've|i'd)\b.{0,30}\b(?:sle(?:ep|eping|pt)|w(?:ake|aking|oke)|awake|asleep|rest(?:ed)?|nap|get|got|getting)\b|"
+    r"我的|我(?!们|想知道|要看|想看).{0,10}(?:睡|醒|记录|数据|深睡|浅睡|rem)|我(?:自己)?呢")
+
+
+def names_own_records(text):
+    """Whether the question is about the visitor's own nights.
+
+    Saying so always counts. Once they have entered records, so does plain
+    "my sleep" or "did I sleep", even while a demo profile is on screen.
+    """
+    text = text.lower()
+    return bool(_OWN_RECORDS.search(text) or (own_records.active() and _FIRST_PERSON.search(text)))
+
+
 def asks_why(text):
     return bool(re.search(r"为什么|为啥|怎么会|怎么回事|什么原因|原因是什么|\bwhy\b|\bhow come\b|\bwhat(?:'s| is| was)? (?:caus|the reason|behind)", text))
 
@@ -73,7 +95,6 @@ class QueryPlan:
     period: tuple[str, str] | None = None
     brief: bool = False
     followup: bool = False
-    unsupported_window: bool = False
     focus_citations: tuple[str, ...] = ()
     special_population: bool = False
     knowledge_only: bool = False
@@ -87,6 +108,7 @@ class QueryPlan:
     subject: str | None = None
     wants_analysis: bool = False
     sleep_overview: bool = False
+    report: bool = False
     unavailable_measurement: str | None = None
     application_dialogue: str | None = None
     date_error: str | None = None
@@ -130,6 +152,9 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     profile = re.search(r"(?<![a-z0-9])p0[123](?![a-z0-9])", text)
     if profile and previous.get("profile_id") and profile.group().upper() != previous["profile_id"]:
         previous = {}
+    mine = not profile and names_own_records(text)
+    if mine and previous.get("profile_id") not in {None, OWN_PROFILE_ID}:
+        previous = {}  # "And my sleep?" after a question about P01.
     from sleeplens.analysis import berlin_today
     explicit, date_source, date_error = explicit_period(question, today=today or berlin_today(), selection=selected_query, previous=previous)
     experience = previous.get("experience_context") or {}
@@ -184,7 +209,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
                 focus = tuple(section["citation_ids"])
                 topics = set(section.get("topics", []))
     record = bool(re.search(r"记录|平均|均值|覆盖|缺失|哪.*[天晚夜]|最[长短少多]|睡了多久|睡眠.*比较|比较.*睡眠|(?:这周|本周|上周).*睡|最近.*睡眠|\bp0[123]\b|\b(?:record|records|average|coverage|compare|shortest|longest)\b", text))
-    record = record or bool(profile)
+    record = record or bool(profile or _OWN_RECORDS.search(text))
     # The week being compared against ("than last week", "vs the previous week",
     # "跟上周比"). Its spans also tell the period logic below that such a
     # "last week" is the baseline, not the week the user is asking about.
@@ -234,6 +259,11 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         (analysis_request and not requested_detail_metrics(text)))
     overview = overview or bool(explicit and not knowledge_only and not requested_detail_metrics(text) and re.search(
         r"(?:睡|那晚|这晚|那天|情况).{0,4}(?:怎么样|如何|咋样)|\bhow (?:was|were|is) (?:it|that|the night|things|my night)\b|\bhow did (?:it|that|the night) go\b", text))
+    # "Give me my report" asks for everything in the record. Measures from an
+    # earlier question ("my deep sleep") must not narrow it.
+    report = not knowledge_only and not requested_detail_metrics(text) and asks_report(text)
+    if report:
+        overview, topics = True, set()
     if overview:
         record = True
         topics.update({"duration", "quality"})
@@ -343,7 +373,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             metrics.append(name)
     if clinical_definition and task == "health":
         metrics = []
-    if not metrics and followup and not detail_metrics and not comparison_request:
+    if not metrics and followup and not detail_metrics and not comparison_request and not overview:
         metrics = list(previous.get("metrics", ()))
     if detail_metrics:
         if total_duration and "mean" not in metrics:
@@ -378,7 +408,6 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         period = tuple(dates)
     elif followup and not period and previous.get("resolved_period"):
         period = tuple(previous["resolved_period"])
-    unsupported = task in {"records", "combined"} and bool(re.search(r"一个月|整月|月报|monthly|last month", text))
     if date_source == "tonight_waking_date" and not detail_metrics and (advice or re.search(
             r"\b(?:should|can|could|will|going to|want to|help)\b|帮我|怎么|如何|想|能不能|可以", text)):
         # "How can I sleep better tonight?" plans ahead; it is not a lookup of a
@@ -390,8 +419,6 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         period = explicit
         if not knowledge_only and task not in {"definition", "capability"}:
             task = "combined" if advice or interpretation or overview else "records"
-        if explicit:
-            unsupported = False
     if task == "combined" and interpretation and "awakenings" in metrics:
         topics.add("night_waking")
         metrics.extend(metric for metric in ("awake",) if metric not in metrics)
@@ -410,10 +437,13 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     # After a question about one night, "more or less than last week?" is about
     # the week ending that night; a single night has no weekly comparison.
     night = period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
-    about_a_week = baseline_spans or comparison_request or two_weeks or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
+    about_a_week = baseline_spans or comparison_request or two_weeks or (report and not re.search(r"[这那当]一?[晚天]|日报|\b(?:that|this|the|one) (?:night|day)\b|\bdaily\b", text)) or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
     if about_a_week and task in {"records", "combined"} and not explicit and not knowledge_only and night[0] and night[0] == night[1]:
         try:
-            period = ((date.fromisoformat(night[0]) - timedelta(days=6)).isoformat(), night[0])
+            last = date.fromisoformat(night[0])
+            if today and re.search(r"这周|本周|这一周|\bthis week\b", text) and 0 <= (today - last).days < 7:
+                last = today  # "This week" runs up to last night, even after a question about an earlier one.
+            period = ((last - timedelta(days=6)).isoformat(), last.isoformat())
         except (TypeError, ValueError):
             pass
     if period and period[0] == period[1]:
@@ -447,25 +477,34 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
             topics.update({"night_waking"} if "return_to_sleep" in reply_fields else {"quality", "daytime"})
         else:
             task = "conversation"
+    selected_profile = (selected_query or {}).get("profile_id")
+    named_profile = profile.group().upper() if profile else (previous.get("profile_id") if followup and not knowledge_only else None)
+    subject = answer_subject(text, previous, followup)
+    if task in {"records", "combined"} and not knowledge_only:
+        if mine:
+            named_profile = OWN_PROFILE_ID if selected_profile != OWN_PROFILE_ID else named_profile
+            subject = None
+        elif own_records.active() and not profile and (named_profile or selected_profile) in PROFILE_IDS:
+            subject = named_profile or selected_profile  # "You" now means the visitor, not a demo profile.
     return QueryPlan(task=task, metrics=tuple(metrics), topics=tuple(sorted(topics)), no_caffeine=no_caffeine,
                      experience_reply=experience_reply, experience_fields=reply_fields,
                      include_rule_explanation=compound_rule,
                      include_detail_means=bool("daily" in metrics and re.search(r"平均|均值|\bmean\b|\baverage\b", text)),
                      date_error=date_error, date_source=date_source,
                      no_coffee=no_coffee, caffeine_question=caffeine_question,
-                     profile_id=profile.group().upper() if profile else (previous.get("profile_id") if followup and not knowledge_only else None), period=period,
+                     profile_id=named_profile, period=period,
                      compare_previous=comparison,
-                     subject=answer_subject(text, previous, followup),
+                     subject=subject,
                      exact_values=bool(re.search(r"精确|准确(?:的)?(?:数|差|分钟|时长)|确切|具体(?:差|多少|数)|\bexact(?:ly)?\b|\bprecise(?:ly)?\b", text)),
                      brief=bool(re.search(r"一句话|简短|简单说|one sentence|brief|short answer", text)) and not recap,
-                     followup=followup, unsupported_window=unsupported, focus_citations=focus,
+                     followup=followup, focus_citations=focus,
                      special_population=population_scope(text) == "special",
                      population_scope=population_scope(text),
                      knowledge_only=knowledge_only, compare_sources=compare_sources, brief_record_recap=recap,
                      lead_change=bool(re.search(r"先.*变化|lead with.*change", text)),
                      personal_assessment=personal_assessment, wants_improvement=advice,
                      wants_analysis=analysis_request,
-                     sleep_overview=overview,
+                     sleep_overview=overview, report=report and task == "combined",
                      unavailable_measurement=unavailable,
                      causality_question=bool(own_sleep_why) or bool(re.search(r"(?:记录|数据).*(?:能不能|能否|是否).*(?:判断|证明)|是不是.*造成|caused|causal", text)))
 

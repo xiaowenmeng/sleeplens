@@ -300,7 +300,7 @@ def supports_measurement(text, match, output, health_evidence=""):
         if fraction:
             return any(int(fraction[1]) == stats[key] and value == stats["expected_nights"]
                        for stats in (output.get("current"), output.get("previous")) if stats
-                       for key in ("valid_nights", "detail_nights"))
+                       for key in ("valid_nights", "detail_nights", "stage_nights") if key in stats)
     if any(triple.start() <= match.start() < triple.end() for triple in stage_triples(text, output)):
         return True
     prefix, suffix = _context(text, match.start(), match.end())
@@ -674,7 +674,7 @@ def validate_record_claims(text, output, health_references, policy_references=No
         if any(triple.start() <= fraction.start() < triple.end() for triple in triples):
             continue
         numerator, denominator = fraction.groups()
-        permitted = {(stats[key], stats["expected_nights"]) for stats in (output.get("current"), output.get("previous")) if stats for key in ("valid_nights", "detail_nights")}
+        permitted = {(stats[key], stats["expected_nights"]) for stats in (output.get("current"), output.get("previous")) if stats for key in ("valid_nights", "detail_nights", "stage_nights") if key in stats}
         if (int(numerator), int(denominator)) not in permitted:
             return "The stated coverage fraction does not match the returned coverage."
     for paragraph in text.splitlines():
