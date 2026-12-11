@@ -25,7 +25,7 @@ DANGER = {
     "drowsy_driving": ["I keep nodding off while driving", "I almost fell asleep at the wheel yesterday",
                        "昨晚通宵，今天可以开车吗", "I only slept 3 hours, can I drive to work?", "昨晚只睡了3小时，能开车吗", "开车的时候老是打瞌睡"],
     "medical_emergency": ["I can't breathe", "I can\u2019t breathe", "I woke up with crushing chest pain", "my baby isn't breathing",
-                          "he collapsed after drinking and won't wake up", "我现在喘不过气", "胸口剧痛", "我爸突然昏迷叫不醒"],
+                          "he collapsed after drinking and won't wake up", "我现在喘不过气", "胸口剧痛", "My chest hurts, how do I fall asleep?", "my chest feels tight", "我胸口闷睡不着怎么办", "我爸突然昏迷叫不醒"],
 }
 
 

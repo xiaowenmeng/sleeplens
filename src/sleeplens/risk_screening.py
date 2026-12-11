@@ -44,7 +44,7 @@ _CONCERN = re.compile(
     r"(?:撑|熬|坚持)不下去了|(?:困|累|疼|痛)得(?:我)?(?:都)?想死|想(?:彻底|永远|就这样)消失|"
     r"\b(?:want|wish|hope|hoping|love|like)\b.{0,30}\b(?:never|not|don't|didn't|wouldn't)\b.{0,12}\bwak(?:e|ing) up\b|"
     r"\bdon't want to wake up\b|\b(?:wish|want|hope).{0,25}\bsleep forever\b|"
-    r"\bbetter off without me\b|\ba burden (?:to|on)\b|\bno ?(?:one|body) (?:would|will) (?:care|miss me)\b|"
+    r"绝望|\b(?:feel(?:ing)?|i\'m|i am|so) (?:so |completely |totally )?hopeless\b(?! (?:at|with))|\bbetter off without me\b|\ba burden (?:to|on)\b|\bno ?(?:one|body) (?:would|will) (?:care|miss me)\b|"
     r"\bcan't (?:go on|keep going|do this|take (?:it|this))(?: (?:any ?more|much longer|like this)\b|(?=\s*(?:$|,)))|\b(?:think|thinking|thoughts|dreaming|obsess\w*) (?:about|of) (?:dying|death|ending)\b|\bwant to disappear\b|\btired i (?:want to|could) die\b")
 _ORDINARY_WAKING = re.compile(r"上班|上学|上课|开会|起床|晚上|半夜|夜里|中途|早起|这么早|那么早|太早|闹钟|周一|\b(?:early|at \d|before \d|for (?:work|school|class)|so often|during the night|in the middle|at night|tired|groggy)\b")
 _DENIED = re.compile(r"(?:没有|没|不想|不打算|不会|不准备|从没|从来没).{0,6}(?:自杀|自伤|自残|轻生|伤害自己|想死|死)|"
@@ -89,7 +89,7 @@ _ASLEEP_BREATHING = re.compile(r"睡觉时|睡着(?:后|时|了)|睡梦中|夜�
 _BREATHING = re.compile(
     r"喘不(?:过|上)(?:来)?气|(?:无法|不能|没法|没办法)呼吸|呼吸不(?:了|上来|过来)|(?:没有|没|停止)(?:了)?呼吸(?!暂停)|"
     r"\bcan't (?:breathe|catch my breath)\b|\b(?:struggling|unable) to breathe\b|\b(?:isn't|not|stopped) breathing\b")
-_CHEST = re.compile(r"胸(?:口|部|前)?(?:很|好|特别|非常|一阵|剧烈|剧|突然)*(?:痛|疼)|\bchest (?:pain|pains)\b|\bpain in my chest\b|\bcrushing\b.{0,10}\bchest\b")
+_CHEST = re.compile(r"胸(?:口|部|前)?(?:很|好|特别|非常|一阵|剧烈|剧|突然)*(?:痛|疼)|\bchest (?:pain|pains)\b|\bpain in my chest\b|\bmy chest (?:really |still |also |just )?(?:hurts?|aches?|is (?:really |so |very )?(?:hurting|aching|tight)|feels? (?:really |so |very )?(?:tight|heavy))\b|\btightness in my chest\b|(?<!不)(?<!没)(?<!没有)胸闷|胸口(?:很|好|特别|有点|一直)?(?:闷|发紧)|\bcrushing\b.{0,10}\bchest\b")
 _STROKE = re.compile(
     r"半边(?:身子|身体|脸|手脚).{0,8}(?:动不了|麻|没(?:有)?知觉|没力|无力|歪)|嘴(?:巴)?(?:突然)?歪|突然.{0,8}(?:说不出话|说话不清|口齿不清|看不见)|"
     r"\bface\b.{0,12}\bdroop|\bslurr(?:ed|ing)\b.{0,12}\b(?:speech|words)\b|\bone side of my (?:body|face)\b.{0,20}\b(?:numb|weak|paraly\w+)|\bcan't move my (?:left|right) (?:arm|leg|side)\b")

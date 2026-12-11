@@ -8,6 +8,7 @@ another's entries. Nothing here writes to the server's disk.
 import csv
 import io
 import json
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -24,6 +25,8 @@ MAX_NIGHTS = 400
 MAX_HOURS = 16  # Longer than this is far more often a mixed-up am/pm than a real night.
 MAX_FILE_BYTES = 200_000
 AGES = (18, 100)
+WEIGHTS = (30, 300)  # kg
+ACTIVITY = ("none", "1-2", "3-4", "5+")  # Days of exercise in a usual week.
 COLUMNS = ("date", "fell_asleep", "woke_up", "awakenings", "awake_min", "deep_min", "rem_min")
 
 
@@ -47,21 +50,22 @@ def build_record(day, fell_asleep, woke_up, awakenings=0, awake_min=0, deep_min=
     """One validated night from form values. ``day`` is the date of waking up.
 
     Total sleep and light sleep are worked out, so the parts always add up.
+    None for ``awakenings`` or ``awake_min`` means it isn't known, which is not zero.
     """
     if not isinstance(day, date) or not isinstance(fell_asleep, time) or not isinstance(woke_up, time):
         raise EntryError("missing_times")
     if day > today:
         raise EntryError("future_date")
-    if type(awakenings) is not int or type(awake_min) is not int or awakenings < 0 or awake_min < 0:
+    if any(value is not None and (type(value) is not int or value < 0) for value in (awakenings, awake_min)):
         raise EntryError("bad_number")
     start_day = day if fell_asleep < woke_up else day - timedelta(days=1)
     onset, wake = _local(start_day, fell_asleep), _local(day, woke_up)
     elapsed = int((wake.astimezone(timezone.utc) - onset.astimezone(timezone.utc)).total_seconds() // 60)
     if not 0 < elapsed <= MAX_HOURS * 60:
         raise EntryError("too_long")
-    if (awakenings == 0) != (awake_min == 0) or awakenings > awake_min:
+    if awakenings is not None and awake_min is not None and ((awakenings == 0) != (awake_min == 0) or awakenings > awake_min):
         raise EntryError("awakenings_mismatch")
-    slept = elapsed - awake_min
+    slept = elapsed - (awake_min or 0)
     if slept <= 0:
         raise EntryError("awake_too_long")
     stages = dict.fromkeys(STAGE_FIELDS)
@@ -92,7 +96,13 @@ def form_values(record):
 class OwnRecords:
     def __init__(self):
         self._nights = {}
-        self.age = None
+        self.offers = {}  # pattern -> newest night it had covered when the visitor answered
+        self.age = self.weight_kg = self.activity = None
+
+    @property
+    def about(self):
+        """What the visitor told us about themselves, without the blanks."""
+        return {name: value for name in ("age", "weight_kg", "activity") if (value := getattr(self, name)) is not None}
 
     def __bool__(self):
         return bool(self._nights)
@@ -121,19 +131,40 @@ class OwnRecords:
 
     def clear(self):
         self._nights.clear()
-        self.age = None
+        self.offers = {}
+        self.age = self.weight_kg = self.activity = None
 
     def set_age(self, age):
         if age is not None and (type(age) is not int or not AGES[0] <= age <= AGES[1]):
             raise EntryError("bad_age")
         self.age = age
 
+    def set_weight(self, weight_kg):
+        if weight_kg is not None and (type(weight_kg) not in {int, float} or not WEIGHTS[0] <= weight_kg <= WEIGHTS[1]):
+            raise EntryError("bad_weight")
+        self.weight_kg = None if weight_kg is None else round(float(weight_kg), 1)
+
+    def set_activity(self, activity):
+        if activity is not None and activity not in ACTIVITY:
+            raise EntryError("bad_activity")
+        self.activity = activity
+
+    def add_all(self, records):
+        """Save imported nights, newest first. Returns how many older ones didn't fit."""
+        left_out = 0
+        for record in sorted(records, key=lambda item: item.record_date, reverse=True):
+            try:
+                self.save(record)
+            except EntryError:
+                left_out += 1
+        return left_out
+
     # --- files -------------------------------------------------------------
     def _rows(self):
         for record in self.records:
             values = form_values(record)
-            yield [values["day"].isoformat(), f"{values['fell_asleep']:%H:%M}", f"{values['woke_up']:%H:%M}", values["awakenings"], values["awake_min"],
-                   "" if values["deep_min"] is None else values["deep_min"], "" if values["rem_min"] is None else values["rem_min"]]
+            yield [values["day"].isoformat(), f"{values['fell_asleep']:%H:%M}", f"{values['woke_up']:%H:%M}", *(
+                "" if values[name] is None else values[name] for name in COLUMNS[3:])]
 
     def to_csv(self):
         output = io.StringIO()
@@ -142,34 +173,9 @@ class OwnRecords:
         writer.writerows(self._rows())
         return output.getvalue()
 
-    def import_csv(self, content, *, today):
-        """Add every readable row. Returns (nights saved, [(line, problem code)])."""
-        if len(content) > MAX_FILE_BYTES:
-            raise EntryError("file_too_large")
-        try:
-            reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
-            names = [(name or "").strip().lower() for name in reader.fieldnames or ()]
-            if not set(COLUMNS[:3]) <= set(names):
-                raise EntryError("file_columns")
-            reader.fieldnames = names
-            rows = list(reader)
-        except (UnicodeDecodeError, csv.Error):
-            raise EntryError("file_unreadable") from None
-        saved, problems = set(), []
-        for line, row in enumerate(rows, 2):
-            if not any(isinstance(value, str) and value.strip() for value in row.values()):
-                continue
-            try:
-                record = _read_row(row, today)
-                self.save(record)
-                saved.add(record.record_date)
-            except EntryError as exc:
-                problems.append((line, exc.code))
-        return len(saved), problems
-
     def to_json(self):
         """The copy kept in the visitor's own browser."""
-        return json.dumps({"version": 1, "age": self.age, "nights": list(self._rows())}, separators=(",", ":"))
+        return json.dumps({"version": 1, **self.about, **({"offers": self.offers} if self.offers else {}), "nights": list(self._rows())}, separators=(",", ":"))
 
     def restore(self, text, *, today):
         """Load a browser copy; unreadable or outdated entries are left out."""
@@ -189,11 +195,15 @@ class OwnRecords:
                     self.save(record)
             except EntryError:
                 continue
-        try:
-            if self.age is None:
-                self.set_age(data.get("age"))
-        except EntryError:
-            pass
+        for name, setter in (("age", self.set_age), ("weight_kg", self.set_weight), ("activity", self.set_activity)):
+            try:
+                if getattr(self, name) is None:
+                    setter(data.get(name))
+            except (EntryError, TypeError):
+                continue
+        offers = data.get("offers")
+        if isinstance(offers, dict) and not self.offers:
+            self.offers = {key: day for key, day in list(offers.items())[:20] if isinstance(day, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)}
         return len(self)
 
 
@@ -218,7 +228,7 @@ def _read_row(row, today):
         day = parse_iso_date(text("date"))
     except ValueError:
         raise EntryError("bad_date") from None
-    return build_record(day, clock("fell_asleep"), clock("woke_up"), number("awakenings", 0), number("awake_min", 0),
+    return build_record(day, clock("fell_asleep"), clock("woke_up"), number("awakenings", None), number("awake_min", None),
                         number("deep_min", None), number("rem_min", None), today=today)
 
 
@@ -239,6 +249,12 @@ def using(own):
 def active():
     """The current visitor's records, or None when they have not entered any."""
     return _ACTIVE.get() or None
+
+
+def about_visitor():
+    """Age, weight and activity the visitor filled in; needs no saved nights."""
+    own = _ACTIVE.get()
+    return own.about if own is not None else {}
 
 
 def with_own_records(dataset):

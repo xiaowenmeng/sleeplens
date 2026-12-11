@@ -36,6 +36,11 @@ TOPIC_TERMS = {
     "stage_distribution": ("stage percentage", "stage distribution", "阶段比例", "深睡占比", "深睡比例", "rem占比", "深睡太少"),
     "wearables": ("wearable", "tracker", "fitbit", "pixel watch", "smartwatch", "手表", "手环", "分期准确", "监测准确"),
     "circadian": ("circadian", "body clock", "生物钟", "昼夜节律", "入睡晚", "睡得晚", "凌晨入睡"),
+    "activity": ("exercise", "exercising", "physical activity", "physically active", "workout", "work out", "运动", "锻炼", "健身"),
+    "warm_bath": ("warm bath", "warm shower", "hot bath", "hot shower", "bath before", "shower before", "洗澡", "泡澡", "热水澡", "淋浴"),
+    "bedtime_drink": ("chamomile", "camomile", "herbal tea", "milk", "洋甘菊", "花草茶", "牛奶"),
+    "bedtime_writing": ("to-do list", "todo list", "write down", "writing down", "journaling", "待办", "写下来", "列清单"),
+    "weight": ("overweight", "obes", "body weight", "my weight", "lose weight", "losing weight", "gain weight", "weight gain", "weight loss", "体重", "肥胖", "超重", "减肥"),
     "sleep_diary": ("sleep diary", "sleep latency", "睡眠日记", "入睡耗时", "入睡潜伏期"),
 }
 
@@ -121,7 +126,7 @@ def search_sleep_knowledge(query: str, *, excluded_topics=()) -> dict:
                "deep_sleep": "H6:NREM", "light_sleep": "H6:NREM", "rem_sleep": "H6:REM",
                "sleep_stages": "H6:NREM", "stage_distribution": "H12:StageShares",
                "screens": "H7:EveningLight", "wearables": "H10:Estimates", "circadian": "H7:Clock", "sleep_diary": "H9:Diary",
-               "night_waking": "H8:NightWaking"}
+               "night_waking": "H8:NightWaking", "activity": "H2:WindDown", "weight": "H13:Weight"}
     selected = []
     by_id = {ref["citation_id"]: ref for _, ref in ranked}
     for topic, citation_id in anchors.items():
@@ -179,7 +184,7 @@ def load_knowledge() -> KnowledgeBundle:
     references = []
     for source in manifest["sources"]:
         # The manifest is repository-owned, never supplied as a tool argument.
-        if source["filename"] not in {"B1.md", "B2.md", *(f"H{number}.md" for number in range(1, 13))}:
+        if source["filename"] not in {"B1.md", "B2.md", *(f"H{number}.md" for number in range(1, 22))}:
             raise ValueError("Unsupported knowledge filename.")
         text = root.joinpath(source["filename"]).read_text(encoding="utf-8")
         sections = re.split(r"^## ([A-Za-z0-9_-]+)\s*$", text, flags=re.MULTILINE)

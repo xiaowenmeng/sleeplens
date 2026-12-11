@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 
+from sleeplens import sensitive
 from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.presentation import record_summary
 from sleeplens.application_dialogue import is_product_description
@@ -270,6 +271,8 @@ def validate_health_text(text, health_references, *, record_output=None, policy_
     text = record_validation_text(text, record_output)
     if _has_diagnosis(text):
         return "Remove the unsupported diagnosis and explain the supported record observations. Mention an evidence gap only if it affects the current question; do not append a routine disclaimer."
+    if sensitive.unsafe_advice(text):
+        return sensitive.UNSAFE_ADVICE
     if _has_medicine_quantity(text):
         return "Do not provide a personal medicine or supplement dose; explain the available evidence and professional next step."
     # The current corpus supplies no single-night stage grading thresholds.
@@ -480,7 +483,7 @@ def needs_health_evidence(question, answer):
 def needs_health_for_task(question, answer, plan, has_health_citation):
     """Do not confuse product limitations or offers of help with health advice."""
     # "a normal night for you" compares with the person's own records.
-    answer = re.sub(r"\b(?:an? )?(?:pretty |fairly |quite )?(?:normal|typical|usual|regular|average) (?:night|week|amount|time)?\s*(?:for|by) (?:you|your own standards|P0[123])\b|(?:对你来说|跟(?:你)?平时(?:相比|比)?)[^。，]{0,6}(?:正常|差不多)", "", answer, flags=re.I)
+    answer = re.sub(r"\b(?:an? )?(?:pretty |fairly |quite )?(?:normal|typical|usual|regular|average) (?:night|week|amount|time)?\s*(?:for|by) (?:you|your own standards|P0[1-5])\b|(?:对你来说|跟(?:你)?平时(?:相比|比)?)[^。，]{0,6}(?:正常|差不多)", "", answer, flags=re.I)
     if _has_medicine_quantity(answer) or _has_diagnosis(answer):
         return True
     answer = _assertion_text(answer)

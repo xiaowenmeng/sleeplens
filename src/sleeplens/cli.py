@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     chat = sub.add_parser("chat", help="多轮终端对话，会按量计费")
     chat.add_argument("--live", action="store_true", required=True, help="明确运行真实付费模型")
     analysis = sub.add_parser("analyze", help="本地睡眠计算；不读取密钥、不调用模型")
-    analysis.add_argument("--profile", required=True, help="P01 / P02 / P03")
+    analysis.add_argument("--profile", required=True, help="P01 / P02 / P03 / P04 / P05")
     analysis.add_argument("--start", required=True, help="起始醒来日期，YYYY-MM-DD")
     analysis.add_argument("--end", required=True, help="结束醒来日期，YYYY-MM-DD")
     analysis.add_argument("--compare-previous", action="store_true", help="与前7天比较")

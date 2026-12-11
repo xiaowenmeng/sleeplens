@@ -5,14 +5,18 @@
 ## How to use it
 
 1. **Choose a language** at the top: English or 中文.
-2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01, P02 or P03).
+2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01 to P05).
 3. **Type a question** in the chat box. Follow-up questions work too.
 
 To change the profile or dates (one night, 7 days or 14 days), open the sidebar at the top left and click **View records**. This starts a new conversation.
 
-### Filling in your own nights
+### Adding your own nights
 
-Open **My records**, pick the date you woke up, and enter when you fell asleep and woke up. The rest is optional. Save, then ask: "I" and "my" now mean your entries. They are kept in your browser only, so another device won't show them.
+Open **My records**. You can upload a file there as if you had exported it from a watch: download the made-up sample under **No file at hand?**, upload it, check the preview, and add the nights. CSV, TXT, JSON, Apple Health XML and ZIP files are accepted.
+
+Or choose **Fill in a night**, pick the date you woke up, and enter when you fell asleep and woke up. The rest is optional. Save, then ask: "I" and "my" now mean your entries. They are kept in your browser only, so another device won't show them.
+
+Under **About you** you can add an age, weight and how often you exercise. Please use made-up values here too.
 
 ## How it works
 
@@ -27,6 +31,10 @@ The app finds the matching records, an AI model writes the answer, and the app c
 | Understand a value | Was my deep sleep normal last night? |
 | Get general advice | How can I keep a more regular sleep schedule? |
 | Follow up | Which night was that? |
+| Let it speak first | Choose P04 in the sidebar, or upload the sample file: it should notice the late nights and offer ideas. Then choose P05: it should notice the short nights instead |
+| Ask for recommendations | How can I fall asleep earlier? Does chamomile tea help? |
+| Upload a file | Upload the sample file, then ask: How did I sleep this week? |
+| Use details about you | Fill in how often you exercise, then ask: How can I sleep better? |
 | Use your own nights | Change a night in My records, then ask again: does the answer change too? |
 
 Also try unusual wording, switching language mid-conversation, and questions it should refuse.

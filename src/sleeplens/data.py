@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 
 
-PROFILE_IDS = ("P01", "P02", "P03")
+PROFILE_IDS = ("P01", "P02", "P03", "P04", "P05")
 OWN_PROFILE_ID = "ME"  # Nights the visitor entered; see own_records.py.
 KNOWN_PROFILES = (*PROFILE_IDS, OWN_PROFILE_ID)
 DETAIL_FIELDS = ("sleep_onset", "wake_time", "night_awakenings", "awake_min",
@@ -102,7 +102,7 @@ def parse_dataset(raw: dict) -> SleepDataset:
     if type(version) is not str or not version.strip():
         raise DataQualityError("invalid_metadata", "A dataset version is required.")
     profiles = raw.get("profiles")
-    if not isinstance(profiles, list) or len(profiles) != len(PROFILE_IDS):
+    if not isinstance(profiles, list) or not 3 <= len(profiles) <= len(PROFILE_IDS):
         raise DataQualityError("invalid_profiles", "The three demo profiles are required.")
     seen_profiles = set()
     parsed_profiles = []
@@ -161,14 +161,16 @@ def parse_dataset(raw: dict) -> SleepDataset:
 def validate_details(details, minutes, valid, record_date, *, stages_optional=False):
     """Extended nights are complete or entirely null; legacy rows remain valid.
 
-    Self-entered nights may leave out all three stages, never just some.
+    A visitor's own nights may leave out all three stages (never just some), and
+    the awakenings or the time awake, which many watch files don't contain.
     """
     if all(value is None for value in details.values()):
         return
     if not valid:
         raise DataQualityError("invalid_sleep_details", "Sleep details must be complete on a valid night, or all null.")
     no_stages = stages_optional and all(details[name] is None for name in STAGE_FIELDS)
-    present = [name for name in DETAIL_FIELDS if not (no_stages and name in STAGE_FIELDS)]
+    unknown = {name for name in ("night_awakenings", "awake_min") if stages_optional and details[name] is None}
+    present = [name for name in DETAIL_FIELDS if not (no_stages and name in STAGE_FIELDS) and name not in unknown]
     if any(details[name] is None for name in present):
         raise DataQualityError("incomplete_sleep_details", "Sleep details must be complete or all null.",
                                fields=tuple(name for name, value in details.items() if value is None), missing=True)
@@ -178,7 +180,7 @@ def validate_details(details, minutes, valid, record_date, *, stages_optional=Fa
             raise DataQualityError("invalid_sleep_details", "Sleep detail counts and minutes must be nonnegative integers.", fields=(name,))
     if not no_stages and sum(details[name] for name in STAGE_FIELDS) != minutes:
         raise DataQualityError("invalid_sleep_stages", "Deep, light and REM minutes must sum to recorded sleep minutes.")
-    if (details["night_awakenings"] == 0) != (details["awake_min"] == 0) or details["night_awakenings"] > details["awake_min"]:
+    if not unknown and ((details["night_awakenings"] == 0) != (details["awake_min"] == 0) or details["night_awakenings"] > details["awake_min"]):
         raise DataQualityError("invalid_awakenings", "Awakenings and awake minutes must be consistent at minute resolution.")
     try:
         times = [datetime.fromisoformat(details[name]) for name in ("sleep_onset", "wake_time")]
@@ -191,7 +193,7 @@ def validate_details(details, minutes, valid, record_date, *, stages_optional=Fa
                 raise ValueError
         onset, wake = times
         elapsed = (wake.astimezone(timezone.utc) - onset.astimezone(timezone.utc)).total_seconds() / 60
-        if wake.date() != record_date or not 0 <= elapsed <= 1440 or elapsed != minutes + details["awake_min"]:
+        if wake.date() != record_date or not 0 <= elapsed <= 1440 or elapsed != minutes + (details["awake_min"] or 0):
             raise ValueError
     except (ValueError, TypeError, OverflowError):
         raise DataQualityError("invalid_sleep_timestamps", "Timestamps must match Berlin offsets, waking date and sleep plus awake minutes.") from None

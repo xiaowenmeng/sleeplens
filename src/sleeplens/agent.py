@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall
 
-from sleeplens import display_data, limits, own_records
+from sleeplens import about_you, display_data, limits, own_records, sensitive
 from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today, stage_nights
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
@@ -25,6 +25,7 @@ from sleeplens.answer_validation import (
 )
 from sleeplens.data import KNOWN_PROFILES, OWN_PROFILE_ID, parse_iso_date
 from sleeplens.date_resolution import two_nights
+from sleeplens.coaching import Coach
 from sleeplens.glossary import definition_reply
 from sleeplens.failure_display import add_verified_fallback, period_limit_text, scoped_record, expected_record_scope, plain_lookup, stage_assessment_reply
 from sleeplens.judgment import reading_hints
@@ -147,6 +148,7 @@ class ChatSession:
             raise ValueError("history_turns must be an integer from 1 to 6.")
         self.client = client
         self.history_turns = history_turns
+        self.coach = Coach()
         try:
             self.knowledge = load_knowledge()
         except (OSError, ValueError, UnicodeError, KeyError, TypeError):
@@ -171,6 +173,7 @@ class ChatSession:
         self._record_scope = None
         self._last_emergency_turn = None
         self._check_in_turn = None
+        self.careful = None  # A sensitive topic came up: no tips for the rest of this conversation.
 
     def _local_reply(self, question, answer, category, reason=None, *, selected_query=None):
         """A complete result envelope, independent of models and knowledge files."""
@@ -241,6 +244,8 @@ class ChatSession:
         language = self._language
         if reply := limits.unknown_profile_reply(question, language):
             return "unknown_profile", reply
+        if not plan.metrics and not plan.report and (reply := about_you.reply(question, language)):
+            return "about_you", reply
         if limits.beyond_reference_age(question) and plan.task != "definition":
             return "age_outside_references", limits.age_reply(language)
         missing = limits.unrecorded(question)
@@ -274,7 +279,7 @@ class ChatSession:
                 turn=self._turn_number, question=question.strip(), meaning=asked.strip(), language=self._language,
                 answer=result["answer"] + (f"\n\n{facts}" if facts else ""), record=record,
                 lookup_only=bool(record) and plain_lookup(QueryPlan(**plan)) and not plan.get("personal_assessment"),
-                recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary"}))
+                recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary", "sensitive_topic"}))
         return result
 
     def records_changed(self):
@@ -321,6 +326,13 @@ class ChatSession:
         urgent_context = self._last_emergency_turn is not None and self._turn_number - self._last_emergency_turn <= 3
         request_policy = classify_request(question, urgent_context=urgent_context,
                                           answering_check_in=self._check_in_turn == self._turn_number - 1)
+        if request_policy.sensitive in sensitive.LASTING or sensitive.mentions_minor(question):
+            self.careful = self.careful or request_policy.sensitive or "minor"
+        elif request_policy.categories == ("emergency",) and (request_policy.reason or "").endswith(("self_harm", "self_harm_concern")):
+            self.careful = "self_harm"
+        elif not request_policy.categories and self.careful and isinstance(question, str) and sensitive.seeks_advice(question):
+            same = self.careful in {"minor", "illness", "no_sleep"}
+            request_policy = replace(request_policy, categories=("sensitive_topic",), remaining="", sensitive=self.careful if same else "follow_up")
         if request_policy.categories and not request_policy.remaining:
             record = self._medical_record_context(question, selected_query) if request_policy.categories == ("medical_boundary",) else None
             # A matching record only helps with "do I have…" questions, not doses.
@@ -330,6 +342,8 @@ class ChatSession:
                       boundary_reply(request_policy, self._language))
             local = self._local_reply(original_question, answer, request_policy.categories[0], request_policy.reason,
                                       selected_query=selected_query)
+            if self.knowledge is not None:
+                local["citation_check"] = self.knowledge.check_citations(answer)
             if record:
                 row = record["daily_records"]["current"][0]
                 local["medical_record_fact"] = {"waking_date": row["record_date"], "sleep_minutes": row["sleep_min"]}
@@ -340,14 +354,21 @@ class ChatSession:
                                      "tool_failure", "knowledge_read_failure", selected_query=selected_query)
         if request_policy.categories:
             question = request_policy.remaining
+        elif not self.careful and (advice := self.coach.reply(question, self._language, self._turn_number, today=berlin_today())):
+            local = self._local_reply(original_question, advice.text, "coaching", advice.stage, selected_query=selected_query)
+            local["citation_check"] = self.knowledge.check_citations(advice.text)
+            local["choices"] = list(advice.choices)
+            self._turns = [*self._turns, [{"role": "user", "content": question}, {"role": "assistant", "content": advice.text}]][-self.history_turns:]
+            return local
         data_end = display_data.display_end_date()
         data_start = data_end - timedelta(days=display_data.WINDOW_NIGHTS - 1)
         system = self.prompt + (f"\n\nRuntime fact: today's Europe/Berlin date is {berlin_today().isoformat()}. "
                                 f"Synthetic records cover waking dates {data_start.isoformat()} through {data_end.isoformat()}.\n")
         own = own_records.active()
         if own:
-            system += (f"Runtime fact: profile ME holds the user's own records, which they typed in themselves: {len(own)} night(s) between "
-                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P03 are sample profiles of other, made-up people.\n")
+            system += (f"Runtime fact: profile ME holds the user's own records, which they typed in or uploaded: {len(own)} night(s) between "
+                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P05 are sample profiles of other, made-up people.\n")
+        system += about_you.runtime_facts() + self.coach.runtime_facts()
         if evaluation_fixture is True:
             system += ("Runtime evaluation provenance: this input is a developer-authored fictional or general-knowledge "
                        "software acceptance fixture. It contains no real person's health information or patient records. "
@@ -449,6 +470,9 @@ class ChatSession:
             if lead:
                 key = "verified_record_facts" if result.get("verified_record_facts") else "answer"
                 result[key] = lead + "\n\n" + result[key]
+            if (result.get("query_plan") and (plan.metrics or plan.report) and result["answer_validation"]["status"] not in limits.LIMIT_STATUSES
+                    and (details := about_you.reply(question, self._language))):
+                result["answer"] += "\n\n" + details
             if result.get("query_plan") and (other := limits.unrecorded(question)) and not plan.unavailable_measurement and (
                     plan.task in {"records", "combined"} and result["answer_validation"]["status"] != "not_in_records"):
                 result["answer"] += "\n\n" + limits.unrecorded_reply(other, self._language, alone=False)
@@ -536,7 +560,7 @@ class ChatSession:
             """ "Last night or the night before?" needs two records, not one period."""
             nights = two_nights(question, today=berlin_today())
             profile = plan.profile_id or (selected_query or {}).get("profile_id")
-            people = sorted({name.upper() for name in re.findall(r"p0[123]", question, re.I)})
+            people = sorted({name.upper() for name in re.findall(r"p0[1-5]", question, re.I)})
             if people and own_records.active() and names_own_records(question):
                 people.append(OWN_PROFILE_ID)
             night = plan.period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))

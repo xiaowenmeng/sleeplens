@@ -32,7 +32,7 @@ def explain_product_rules(question, language):
         return None
     if not re.search(r"有效|分母|均值|平均|比较|四夜|valid nights?|denominator|mean|average|comparison|four.night", question, re.I):
         return None
-    if re.search(r"(?<![a-z0-9])P0[123](?![a-z0-9])|\d{4}-\d{2}-\d{2}|我的记录|my records", question, re.I):
+    if re.search(r"(?<![a-z0-9])P0[1-5](?![a-z0-9])|\d{4}-\d{2}-\d{2}|我的记录|my records", question, re.I):
         return None
     mean = bool(re.search(r"平均|均值|分母|mean|average|denominator", question, re.I))
     comparison = bool(re.search(r"比较|变长|变短|前期|前一期|门槛|四夜|医学标准|compare|comparison|previous|threshold|four.night", question, re.I))

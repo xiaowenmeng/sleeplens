@@ -44,7 +44,7 @@ def _stats(dataset: SleepDataset, profile_id: str, start: date, scope: str, nigh
                       **{name: getattr(record, name, None) if valid else None for name in DETAIL_FIELDS}})
         if valid:
             values.append(minutes)
-            if all(getattr(record, name, None) is not None for name in DETAIL_FIELDS[:4]):
+            if all(getattr(record, name, None) is not None for name in DETAIL_FIELDS[:2]):
                 detail_records.append(record)
             if minutes == 0:
                 warnings.append({"code": "zero_value_requires_verification", "period": scope,
@@ -68,6 +68,9 @@ def detail_statistics(records, *, nights=7):
     """
     count = len(records)
     staged = [r for r in records if all(getattr(r, name) is not None for name in STAGE_FIELDS)]
+    # Watch files often lack these; unknown is not zero.
+    counted = [r for r in records if r.night_awakenings is not None]
+    timed = [r for r in records if r.awake_min is not None]
     def clock(field, boundary):
         if not count:
             return None
@@ -81,9 +84,11 @@ def detail_statistics(records, *, nights=7):
             # Only present when some nights were entered without sleep stages.
             **({"stage_nights": len(staged)} if len(staged) < count else {}),
             "mean_sleep_onset": clock("sleep_onset", 720), "mean_wake_time": clock("wake_time", 0),
-            "total_night_awakenings": sum(r.night_awakenings for r in records) if count else None,
+            **({"awakening_nights": len(counted)} if len(counted) < count else {}),
+            **({"awake_nights": len(timed)} if len(timed) < count else {}),
+            "total_night_awakenings": sum(r.night_awakenings for r in counted) if counted else None,
             **{f"mean_{name}": sum(getattr(r, name) for r in rows) / len(rows) if rows else None
-               for names, rows in ((DETAIL_FIELDS[2:4], records), (STAGE_FIELDS, staged)) for name in names}}
+               for names, rows in ((("night_awakenings",), counted), (("awake_min",), timed), (STAGE_FIELDS, staged)) for name in names}}
 
 
 def stage_nights(stats) -> int:
@@ -114,7 +119,7 @@ def analyze_sleep(profile_id: str, start_date: str, end_date: str,
         return result
 
     if type(profile_id) is not str or profile_id not in KNOWN_PROFILES:
-        return fail("invalid_input", "unknown_profile", "Choose one profile: P01, P02, P03, or ME for the user's own records.")
+        return fail("invalid_input", "unknown_profile", "Choose one profile: P01, P02, P03, P04, P05, or ME for the user's own records.")
     if type(compare_previous) is not bool:
         return fail("invalid_input", "invalid_compare_previous", "compare_previous must be a boolean.")
     try:

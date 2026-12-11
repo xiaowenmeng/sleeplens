@@ -16,6 +16,7 @@ from sleeplens.dashboard import DashboardSession
 from sleeplens.own_records import EntryError, OwnRecords, build_record
 from sleeplens.query_policy import names_own_records, plan_query
 from sleeplens.records_page import ERRORS, TEXT
+from sleeplens.watch_import import read_file
 
 
 TODAY = date(2026, 11, 26)
@@ -102,24 +103,9 @@ def test_both_languages_have_the_same_texts():
 def test_download_and_browser_copy_restore_the_same_nights():
     own = filled(night(0, awakenings=1, awake_min=5), night(3, deep_min=70, rem_min=90), age=34)
     from_file, from_browser = OwnRecords(), OwnRecords()
-    assert from_file.import_csv(own.to_csv().encode("utf-8-sig"), today=TODAY) == (2, [])
+    from_file.add_all(read_file("mine.csv", own.to_csv().encode("utf-8-sig"), today=TODAY).records)
     assert from_browser.restore(own.to_json(), today=TODAY) == 2
     assert from_file.records == from_browser.records == own.records and from_browser.age == 34
-
-
-def test_import_keeps_good_rows_and_names_bad_ones():
-    content = b"date,fell_asleep,woke_up\n2026-11-20,23:00,07:00\n2026-11-21,late,07:00\n\n2027-01-01,23:00,07:00\n26/11/2026,23:00,07:00\n"
-    own = OwnRecords()
-    count, problems = own.import_csv(content, today=TODAY)
-    assert count == 1 and own.dates == (date(2026, 11, 20),)
-    assert [code for _, code in problems] == ["missing_times", "future_date", "bad_date"]
-
-
-@pytest.mark.parametrize("content,code", [(b"a,b\n1,2\n", "file_columns"), (b"\xff\xfe\x00", "file_unreadable"), (b"", "file_columns"), (b"x" * 300_000, "file_too_large")])
-def test_unusable_files_are_refused(content, code):
-    with pytest.raises(EntryError) as caught:
-        OwnRecords().import_csv(content, today=TODAY)
-    assert caught.value.code == code
 
 
 @pytest.mark.parametrize("text", ["", "{", "[]", "null", '{"version":1}', '{"version":1,"nights":5}', '{"version":1,"age":"x","nights":[[1],{"a":1},["2026-11-20","x","y",0,0,"",""]]}', None])

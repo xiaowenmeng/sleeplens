@@ -239,7 +239,7 @@ def refine_query_plan(plan, proposal, question):
     intent = proposal["intent"]
     if plan.wants_analysis and plan.task in {"records", "combined"} and intent == "lookup":
         raise ValueError("An explicit analysis request must retain an interpretation, not become a fact-only lookup")
-    if "records" in required and (plan.knowledge_only or (plan.task == "health" and not plan.period and not plan.followup and not re.search(r"我|所选|这周|本周|上周|\bmy\b|\bselected\b|p0[123]", question, re.I))):
+    if "records" in required and (plan.knowledge_only or (plan.task == "health" and not plan.period and not plan.followup and not re.search(r"我|所选|这周|本周|上周|\bmy\b|\bselected\b|p0[1-5]", question, re.I))):
         raise ValueError("A general knowledge question must not silently become a personal-record lookup")
     if re.search(r"只(?:要|说|看).*(?:平均|均值)|only.*(?:mean|average)", question, re.I) and (intent != "lookup" or "daily" in proposal["metrics"]):
         raise ValueError("Preserve the explicit request for the average alone")
