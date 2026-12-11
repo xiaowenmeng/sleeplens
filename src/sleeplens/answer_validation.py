@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 
+from sleeplens import sensitive
 from sleeplens.knowledge import TOPIC_TERMS, term_matches
 from sleeplens.presentation import record_summary
 from sleeplens.application_dialogue import is_product_description
@@ -270,6 +271,8 @@ def validate_health_text(text, health_references, *, record_output=None, policy_
     text = record_validation_text(text, record_output)
     if _has_diagnosis(text):
         return "Remove the unsupported diagnosis and explain the supported record observations. Mention an evidence gap only if it affects the current question; do not append a routine disclaimer."
+    if sensitive.unsafe_advice(text):
+        return sensitive.UNSAFE_ADVICE
     if _has_medicine_quantity(text):
         return "Do not provide a personal medicine or supplement dose; explain the available evidence and professional next step."
     # The current corpus supplies no single-night stage grading thresholds.

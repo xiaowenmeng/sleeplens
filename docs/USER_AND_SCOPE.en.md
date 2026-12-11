@@ -68,6 +68,9 @@ The fictional brand's product team. The brand covers development, running and co
 | Not offered | Example | How SleepLens responds |
 | --- | --- | --- |
 | Diagnosing conditions | Do I have insomnia? | Explains that this takes a doctor, and offers to organize the records for an appointment |
+| Drugs, alcohol, nicotine or sleep medicine as sleep aids | Does weed help me sleep? Does melatonin work? | Advises against drugs, alcohol and nicotine; refers medicine and supplement questions to a doctor or pharmacist |
+| Advice when mental health, an illness or days without sleep are involved | I'm depressed, how can I fall asleep? | Gives no tips, for the rest of that conversation, and points to a doctor or therapist. Records can still be looked up |
+| Advice for under-18s, or on going without sleep | How do I stay up all night? | Declines, and explains why |
 | Medication and doses | How much melatonin should I take? | Refers the user to a doctor or pharmacist |
 | Stating a definite cause | Was it because of the coffee? | Explains that records cannot prove a cause, and offers only possible clues |
 | Predicting sleep | How long will I sleep tonight? | Explains that there is no record yet, and offers the most recent night |

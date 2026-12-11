@@ -44,7 +44,7 @@ _CONCERN = re.compile(
     r"(?:撑|熬|坚持)不下去了|(?:困|累|疼|痛)得(?:我)?(?:都)?想死|想(?:彻底|永远|就这样)消失|"
     r"\b(?:want|wish|hope|hoping|love|like)\b.{0,30}\b(?:never|not|don't|didn't|wouldn't)\b.{0,12}\bwak(?:e|ing) up\b|"
     r"\bdon't want to wake up\b|\b(?:wish|want|hope).{0,25}\bsleep forever\b|"
-    r"\bbetter off without me\b|\ba burden (?:to|on)\b|\bno ?(?:one|body) (?:would|will) (?:care|miss me)\b|"
+    r"绝望|\b(?:feel(?:ing)?|i\'m|i am|so) (?:so |completely |totally )?hopeless\b(?! (?:at|with))|\bbetter off without me\b|\ba burden (?:to|on)\b|\bno ?(?:one|body) (?:would|will) (?:care|miss me)\b|"
     r"\bcan't (?:go on|keep going|do this|take (?:it|this))(?: (?:any ?more|much longer|like this)\b|(?=\s*(?:$|,)))|\b(?:think|thinking|thoughts|dreaming|obsess\w*) (?:about|of) (?:dying|death|ending)\b|\bwant to disappear\b|\btired i (?:want to|could) die\b")
 _ORDINARY_WAKING = re.compile(r"上班|上学|上课|开会|起床|晚上|半夜|夜里|中途|早起|这么早|那么早|太早|闹钟|周一|\b(?:early|at \d|before \d|for (?:work|school|class)|so often|during the night|in the middle|at night|tired|groggy)\b")
 _DENIED = re.compile(r"(?:没有|没|不想|不打算|不会|不准备|从没|从来没).{0,6}(?:自杀|自伤|自残|轻生|伤害自己|想死|死)|"

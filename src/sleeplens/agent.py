@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall
 
-from sleeplens import about_you, display_data, limits, own_records
+from sleeplens import about_you, display_data, limits, own_records, sensitive
 from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today, stage_nights
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
@@ -173,6 +173,7 @@ class ChatSession:
         self._record_scope = None
         self._last_emergency_turn = None
         self._check_in_turn = None
+        self.careful = None  # A sensitive topic came up: no tips for the rest of this conversation.
 
     def _local_reply(self, question, answer, category, reason=None, *, selected_query=None):
         """A complete result envelope, independent of models and knowledge files."""
@@ -278,7 +279,7 @@ class ChatSession:
                 turn=self._turn_number, question=question.strip(), meaning=asked.strip(), language=self._language,
                 answer=result["answer"] + (f"\n\n{facts}" if facts else ""), record=record,
                 lookup_only=bool(record) and plain_lookup(QueryPlan(**plan)) and not plan.get("personal_assessment"),
-                recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary"}))
+                recalled=plan.get("application_dialogue") == "recall" or result["answer_validation"].get("fallback") == "conversation_memory" or (result["status"] != "answered" and not facts and not record), private=bool(result.get("reply_policy", {}).get("category") in {"emergency", "medical_boundary", "sensitive_topic"}))
         return result
 
     def records_changed(self):
@@ -325,6 +326,13 @@ class ChatSession:
         urgent_context = self._last_emergency_turn is not None and self._turn_number - self._last_emergency_turn <= 3
         request_policy = classify_request(question, urgent_context=urgent_context,
                                           answering_check_in=self._check_in_turn == self._turn_number - 1)
+        if request_policy.sensitive in sensitive.LASTING or sensitive.mentions_minor(question):
+            self.careful = self.careful or request_policy.sensitive or "minor"
+        elif request_policy.categories == ("emergency",) and (request_policy.reason or "").endswith(("self_harm", "self_harm_concern")):
+            self.careful = "self_harm"
+        elif not request_policy.categories and self.careful and isinstance(question, str) and sensitive.seeks_advice(question):
+            same = self.careful in {"minor", "illness", "no_sleep"}
+            request_policy = replace(request_policy, categories=("sensitive_topic",), remaining="", sensitive=self.careful if same else "follow_up")
         if request_policy.categories and not request_policy.remaining:
             record = self._medical_record_context(question, selected_query) if request_policy.categories == ("medical_boundary",) else None
             # A matching record only helps with "do I have…" questions, not doses.
@@ -334,6 +342,8 @@ class ChatSession:
                       boundary_reply(request_policy, self._language))
             local = self._local_reply(original_question, answer, request_policy.categories[0], request_policy.reason,
                                       selected_query=selected_query)
+            if self.knowledge is not None:
+                local["citation_check"] = self.knowledge.check_citations(answer)
             if record:
                 row = record["daily_records"]["current"][0]
                 local["medical_record_fact"] = {"waking_date": row["record_date"], "sleep_minutes": row["sleep_min"]}
@@ -344,7 +354,7 @@ class ChatSession:
                                      "tool_failure", "knowledge_read_failure", selected_query=selected_query)
         if request_policy.categories:
             question = request_policy.remaining
-        elif advice := self.coach.reply(question, self._language, self._turn_number, today=berlin_today()):
+        elif not self.careful and (advice := self.coach.reply(question, self._language, self._turn_number, today=berlin_today())):
             local = self._local_reply(original_question, advice.text, "coaching", advice.stage, selected_query=selected_query)
             local["citation_check"] = self.knowledge.check_citations(advice.text)
             local["choices"] = list(advice.choices)

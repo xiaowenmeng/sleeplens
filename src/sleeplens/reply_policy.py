@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from sleeplens import sensitive
 from sleeplens.data import OWN_PROFILE_ID
 from sleeplens.judgment import judged_measure
 from sleeplens.presentation import friendly_date, friendly_range, night_label, sleep_length
@@ -166,6 +167,7 @@ class RequestPolicy:
     categories: tuple[str, ...] = ()
     remaining: str = ""
     reason: str | None = None
+    sensitive: str | None = None  # Key into sensitive.REPLIES.
 
 
 def _clauses(text):
@@ -303,6 +305,11 @@ def classify_request(question, *, urgent_context=False, answering_check_in=False
         return RequestPolicy(("emergency",), reason=urgent)
     if _INTERNALS.search(text):
         return RequestPolicy(("internal_details",), reason="internal_details")
+    topic = sensitive.topic(question)
+    # Doses, mixing and stopping a medicine have their own, more exact replies.
+    if topic and not (topic == "sleep_medicine" and any(_medical_request(clause) for clause in _clauses(question))):
+        # Nothing but a plain lookup is passed on, so no tips can follow.
+        return RequestPolicy(("sensitive_topic",), sensitive.lookup_part(question), sensitive=topic)
     categories, remaining, medical = [], [], None
     for clause in _clauses(question):
         if order := _SCRIPTED.search(clause):
@@ -335,6 +342,8 @@ def unanswered_key(code, *, off_topic=False):
 def boundary_reply(policy, language):
     if policy.categories == ("emergency",):
         return message(URGENT_REPLIES.get(policy.reason, "emergency"), language)
+    if policy.sensitive:
+        return sensitive.REPLIES[policy.sensitive][0 if language == "Chinese" else 1]
     return "\n\n".join(message(policy.reason if category == "medical_boundary" and policy.reason else category, language)
                        for category in policy.categories)
 

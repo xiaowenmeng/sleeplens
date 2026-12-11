@@ -63,6 +63,8 @@ class DashboardSession:
 
     def offer(self):
         """The finding to raise now. An episode is raised once, whatever the answer was."""
+        if self._agent is not None and self._agent.careful:
+            return None
         found = self.finding()
         if not found:
             return None

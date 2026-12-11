@@ -14,6 +14,7 @@ All of it is local pattern matching: no extra model call, no noticeable delay.
 
 import re
 
+from sleeplens import sensitive
 from sleeplens.judgment import _read, _show, own_nights, reference_position
 from sleeplens.presentation import comparison_answer, friendly_range, night_label, sleep_length, who
 
@@ -140,6 +141,8 @@ def is_bare_data(prose):
 
 def relevance_problem(question, plan, text, record, language):
     """A repair instruction when the reply misses the question, or None."""
+    if sensitive.unsafe_advice(text):
+        return sensitive.UNSAFE_ADVICE
     body = re.sub(r"\[[BH]\d+:[A-Za-z0-9_-]+\]", "", text).strip()
     prose = body.replace(SUMMARY_TOKEN, "").strip()
     if not body or re.fullmatch(r"[^。！.!\n]{1,160}[？?]", body):
