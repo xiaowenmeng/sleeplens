@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 
 
-PROFILE_IDS = ("P01", "P02", "P03", "P04")
+PROFILE_IDS = ("P01", "P02", "P03", "P04", "P05")
 OWN_PROFILE_ID = "ME"  # Nights the visitor entered; see own_records.py.
 KNOWN_PROFILES = (*PROFILE_IDS, OWN_PROFILE_ID)
 DETAIL_FIELDS = ("sleep_onset", "wake_time", "night_awakenings", "awake_min",

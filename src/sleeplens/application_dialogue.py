@@ -9,7 +9,7 @@ _EDITS_EN = r"(?:add|enter|log|input|fill in|fill out|type in|upload|import|edit
 _RECORD_EN = r"(?:(?:sleep |own |my |the |a |last night's |new )*(?:records?|data|entry|entries|log|diary|file|export|age|weight|activity)|(?:my |a |another |last )(?:sleep\b(?! (?:schedule|habits?|routine|patterns?|position|quality|times?|duration|cycle|problems?|environment))|nights?(?:'s)?(?: sleep)?))\b"
 _RECORD_ENTRY = re.compile(
     rf"\b(?:how|where|can|could|may)\b.{{0,20}}\b(?:i|you|we)\b.{{0,12}}\b{_EDITS_EN}\b(?! me\b).{{0,12}}\b{_RECORD_EN}|"
-    rf"^\W*(?:please |i want to |i'd like to |i need to |let me |help me )?{_EDITS_EN} (?:in )?(?:my |the |a |this |that |p0[1-4]'s )?{_RECORD_EN}|"
+    rf"^\W*(?:please |i want to |i'd like to |i need to |let me |help me )?{_EDITS_EN} (?:in )?(?:my |the |a |this |that |p0[1-5]'s )?{_RECORD_EN}|"
     rf"\b(?:how|where)\b.{{0,20}}\b(?:i|you)\b.{{0,12}}\brecord my (?:own )?sleep\b|^\W*(?:please )?record my (?:own )?sleep\b|"
     r"\bi slept\b.{0,60}\b(?:save|record|log|add|enter) (?:it|that|this)\b|"
     r"(?:怎么|怎样|如何|哪里|哪儿|在哪|能不能|能否|可以|可不可以|能|帮我|请|我想|我要|想要).{0,10}?(?:填写|填|录入|输入|添加|新增|上传|导入|修改|更改|更正|改(?!善|进|变|用)|删除|删掉|删).{0,14}?(?:记录|数据|日记|文件|年龄|体重|运动(?:量|情况))|"
@@ -130,9 +130,9 @@ def application_reply(kind, language):
                 "Shall we start with last night, or with how you've been sleeping lately?")
     if kind == "record_entry":
         return ("我在聊天里改不了记录，不过你可以自己填：点页面上方的“我的记录”，选好醒来的日期，填上几点睡着、几点醒来，保存就行。手表或健康 App 导出的文件也可以在那里上传，年龄、体重和运动情况也在那里填。填错了随时可以改或删除。\n\n"
-                "存好以后直接问我，比如“我昨晚睡了多久？”，我会按你填的来回答。P01 到 P04 是示例档案，只能看，不能改。" if zh else
+                "存好以后直接问我，比如“我昨晚睡了多久？”，我会按你填的来回答。P01 到 P05 是示例档案，只能看，不能改。" if zh else
                 "I can't change records from the chat, but you can fill them in yourself. Open **My records** at the top of the page, pick the date you woke up, enter when you fell asleep and woke up, and save. You can also upload a file exported from your watch or health app, and add your age, weight and activity. Anything there can be corrected or deleted.\n\n"
-                "Then just ask me, for example \"How long did I sleep last night?\", and I'll answer from what you entered. P01 to P04 are sample profiles, so those are view-only.")
+                "Then just ask me, for example \"How long did I sleep last night?\", and I'll answer from what you entered. P01 to P05 are sample profiles, so those are view-only.")
     if kind == "greeting":
         return "你好呀，我是 SleepLens。想看看昨晚的记录，还是聊聊最近睡得怎么样？" if zh else "Hi, I'm SleepLens. Want to look at last night, or talk about how you've been sleeping lately?"
     if kind == "thanks":

@@ -125,7 +125,7 @@ _METRIC_WORDS = {
 # What is left of a bare list of data once these are removed: nothing.
 _DATA_WORDS = re.compile(
     r"\d+(?:[.:]\d+)*|%|"
-    r"\b(?:you|your|they|their|it|i|p0[1-4]|was|were|is|are|had|have|has|got|get|slept|sleep|sleeping|asleep|fell|woke|wake|waking|up|awake|awakenings?|"
+    r"\b(?:you|your|they|their|it|i|p0[1-5]|was|were|is|are|had|have|has|got|get|slept|sleep|sleeping|asleep|fell|woke|wake|waking|up|awake|awakenings?|"
     r"once|twice|times?|during|the|a|an|night|last|on|ending|in|at|for|and|of|that|this|included|including|total|totals?|minutes?|mins?|hours?|h|deep|light|rem|"
     r"stages?|evening|morning|before|from|to|with|records?|recorded|shows?|duration|onset|final|between|about|average|averaged|over|per|"
     r"january|february|march|april|may|june|july|august|september|october|november|december|here|"
@@ -152,13 +152,13 @@ def relevance_problem(question, plan, text, record, language):
         return None  # The application writes the judgment; this is only the extra part.
     miss = "Does not answer the question: "
     has_data = bool(record and (record.get("current") or {}).get("valid_nights"))
-    letters = re.sub(r"P0[1-4]|REM|SleepLens|[^A-Za-z一-鿿]", "", prose)
+    letters = re.sub(r"P0[1-5]|REM|SleepLens|[^A-Za-z一-鿿]", "", prose)
     if len(letters) >= 20:
         chinese = len(re.findall(r"[一-鿿]", letters)) / len(letters)
         if (language == "Chinese" and chinese < .2) or (language == "English" and chinese > .5):
             return miss + f"reply in {language}."
     if plan.profile_id:
-        other = set(re.findall(r"P0[1-4]", prose)) - {plan.profile_id} - {name.upper() for name in re.findall(r"p0[1-4]", question, re.I)}
+        other = set(re.findall(r"P0[1-5]", prose)) - {plan.profile_id} - {name.upper() for name in re.findall(r"p0[1-5]", question, re.I)}
         if other:
             return miss + f"it talks about {sorted(other)[0]}, but the question is about {plan.profile_id}."
     if plan.causality_question:
@@ -181,7 +181,7 @@ def relevance_problem(question, plan, text, record, language):
         if not prose or is_bare_data(prose) or says_nothing:
             return miss + "give an overall read in words first, then the values that support it. A list of data is not an answer."
     if (has_data and plan.sleep_overview and SUMMARY_TOKEN not in body and len(prose) < 60
-            and not re.search(r"\d|[一二两三四五六七八九十]|\b(?:once|twice|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.sub(r"P0[1-4]", "", prose), re.I)):
+            and not re.search(r"\d|[一二两三四五六七八九十]|\b(?:once|twice|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.sub(r"P0[1-5]", "", prose), re.I)):
         return miss + "support that verdict with one or two values from the record."
     if has_data and plan.task == "records" and SUMMARY_TOKEN not in body:
         missing = [metric for metric in plan.metrics if metric in _METRIC_WORDS and not re.search(_METRIC_WORDS[metric], prose, re.I)]

@@ -483,7 +483,7 @@ def needs_health_evidence(question, answer):
 def needs_health_for_task(question, answer, plan, has_health_citation):
     """Do not confuse product limitations or offers of help with health advice."""
     # "a normal night for you" compares with the person's own records.
-    answer = re.sub(r"\b(?:an? )?(?:pretty |fairly |quite )?(?:normal|typical|usual|regular|average) (?:night|week|amount|time)?\s*(?:for|by) (?:you|your own standards|P0[1-4])\b|(?:对你来说|跟(?:你)?平时(?:相比|比)?)[^。，]{0,6}(?:正常|差不多)", "", answer, flags=re.I)
+    answer = re.sub(r"\b(?:an? )?(?:pretty |fairly |quite )?(?:normal|typical|usual|regular|average) (?:night|week|amount|time)?\s*(?:for|by) (?:you|your own standards|P0[1-5])\b|(?:对你来说|跟(?:你)?平时(?:相比|比)?)[^。，]{0,6}(?:正常|差不多)", "", answer, flags=re.I)
     if _has_medicine_quantity(answer) or _has_diagnosis(answer):
         return True
     answer = _assertion_text(answer)

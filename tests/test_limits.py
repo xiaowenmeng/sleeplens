@@ -123,7 +123,7 @@ def test_advice_and_general_questions_are_not_refused_as_missing_data(question):
 
 
 def test_an_unknown_profile_is_never_answered_with_someone_elses_data():
-    for question in ("How long did P05 sleep last night?", "P12昨晚睡了多久"):
+    for question in ("How long did P09 sleep last night?", "P12昨晚睡了多久"):
         result, client = talk(question)
         assert "P01" in result["answer"] and not result["tool_events"] and client.calls == 0
 

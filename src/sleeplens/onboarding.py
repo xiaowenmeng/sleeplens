@@ -12,7 +12,7 @@ from sleeplens.knowledge import load_knowledge
 COPY = {
     "中文": {
         "intro": "SleepLens 帮成年人看懂自己的睡眠记录。想知道昨晚睡得怎么样、这周跟上周比有什么变化，或者某个数字是什么意思，直接问就好，查记录和计算都交给它。",
-        "demo": "P01 到 P04 是用于课程演示的合成数据，不对应真实个人；你也可以在“我的记录”里填写自己的睡眠。",
+        "demo": "P01 到 P05 是用于课程演示的合成数据，不对应真实个人；你也可以在“我的记录”里填写自己的睡眠。",
         "examples": "可以这样提问", "prepare_hint": "点击示例仅填入问题；确认后发送才会开始问答。可从左上角展开侧栏，选择档案与日期。",
         "data": "数据详情", "about": "关于 SleepLens / 使用说明", "classroom": "课堂测试示例",
         "classroom_hint": "用于检查系统如何处理限制；点击仅填入问题，不自动发送。",
@@ -34,7 +34,7 @@ COPY = {
     },
     "English": {
         "intro": "SleepLens helps adults make sense of their sleep records. Ask how you slept last night, how this week compares with the one before, or what a number means, and it looks things up and does the math for you.",
-        "demo": "P01 to P04 are synthetic data for this course demonstration and do not represent real people. You can also fill in your own nights under My records.",
+        "demo": "P01 to P05 are synthetic data for this course demonstration and do not represent real people. You can also fill in your own nights under My records.",
         "examples": "Try a question", "prepare_hint": "An example only fills the input; review and send it to start a response. Open the sidebar at the top left to choose a profile and dates.",
         "data": "Data details", "about": "About SleepLens / How to use", "classroom": "Classroom test examples",
         "classroom_hint": "Use these to check how the system handles limits. Clicking only prepares a question; it does not send it.",
@@ -61,6 +61,7 @@ SCENARIOS_ZH = {
     "Later, more variable timing with three scattered record gaps.": "示例作息较晚、波动较大，有三处分散的记录缺口。",
     "Relatively steady timing with ordinary variation and an occasional shorter night.": "示例作息相对稳定，保留日常波动与个别较短夜晚。",
     "Usually asleep around midnight, but much later on the last four nights.": "示例平时零点前后睡着，最近四晚明显变晚。",
+    "Usually sleeps about seven and a half hours, but gets up much earlier on the last four nights.": "示例平时睡七个半小时左右，最近四晚起得早很多。",
 }
 
 FIELDS = {

@@ -16,6 +16,7 @@ from sleeplens.display_data import build_display_dataset
 from sleeplens.data import parse_dataset
 from sleeplens.knowledge import load_knowledge
 from sleeplens.own_records import OwnRecords, build_record
+from sleeplens.query_policy import plan_query
 from sleeplens.watch_import import read_file, sample_file
 
 TODAY = date(2026, 11, 26)
@@ -88,12 +89,12 @@ def test_late_evenings_before_midnight_and_one_missing_night_count():
     assert coaching.find(nights(*[(22, 0)] * 8, (23, 30), None, (23, 45), (0, 15)), today=TODAY).nights == 3
 
 
-def test_only_the_late_sample_profile_is_raised_on_any_day():
+def test_each_sample_profile_is_raised_for_its_own_pattern_on_any_day():
     for offset in range(0, 420, 7):
         end = date(2026, 1, 5) + timedelta(days=offset)
         records = parse_dataset(build_display_dataset(end)).records
-        raised = {p for p in ("P01", "P02", "P03", "P04") if coaching.find([r for r in records if r.profile_id == p], today=end)}
-        assert "P04" in raised and not raised & {"P01", "P03"}, end
+        raised = {p: f.pattern for p in ("P01", "P02", "P03", "P04", "P05") if (f := coaching.find([r for r in records if r.profile_id == p], today=end))}
+        assert raised == {"P04": "late_sleep", "P05": "short_sleep"}, end
 
 
 # --- the conversation ------------------------------------------------------------
@@ -236,15 +237,115 @@ def test_every_suggestion_is_sourced_and_none_is_medical():
 
 
 def test_a_new_situation_is_only_a_table_entry(monkeypatch):
-    """Short nights, as an example: the engine itself doesn't change."""
-    def short(records, today):
-        found = coaching._unusual_run(records, today, lambda r: -r.sleep_min if r.sleep_valid else None, 60)
-        return found and coaching.Finding("short", found[0][0].record_date, found[0][-1].record_date, len(found[0]), 0, 0, 420)
-    entry = coaching.Pattern("short", short, lambda f, zh: f"{f.nights} short nights.", ("?", "Why?"), ("busy",))
+    """Very long nights, as an example: the engine itself doesn't change."""
+    entry = coaching.Pattern("long", lambda records, today: coaching._found("long", records, today, lambda r: r.sleep_min, 60),
+                             lambda f, zh: f"{f.nights} long nights.", ("?", "Want ideas?"), ("?", "Why?"), ("busy", "unsure"))
     monkeypatch.setattr(coaching, "PATTERNS", (*PATTERNS, entry))
-    monkeypatch.setitem(coaching._BY_KEY, "short", entry)
-    records = nights(*[USUAL] * 8) + [build_record(TODAY + timedelta(days=i), time(0), time(5), today=TODAY + timedelta(days=i)) for i in range(1, 4)]
-    assert coaching.offer_text(coaching.find(records, today=TODAY + timedelta(days=3)), "English").startswith("3 short nights.")
+    monkeypatch.setitem(coaching._BY_KEY, "long", entry)
+    records = slept(*[USUAL_NIGHT] * 8, *[((0, 0), (10, 0))] * 3)
+    assert coaching.offer_text(coaching.find(records, today=TODAY), "English") == "3 long nights. Want ideas?"
+
+
+# --- several short nights -------------------------------------------------------------
+USUAL_NIGHT, EARLY = ((23, 30), (7, 0)), ((23, 30), (5, 0))
+
+
+def slept(*spans, newest=TODAY):
+    return [build_record(newest - timedelta(days=len(spans) - 1 - i), time(*start), time(*end), today=newest) for i, (start, end) in enumerate(spans)]
+
+
+def own_with(records):
+    own = OwnRecords()
+    own.add_all(records)
+    return own
+
+
+def test_several_short_nights_are_noticed():
+    found = coaching.find(slept(*[USUAL_NIGHT] * 8, *[EARLY] * 3), today=TODAY)
+    assert (found.pattern, found.nights, found.recent_sleep, found.usual_sleep, found.tips) == ("short_sleep", 3, 330, 450, True)
+    assert "5 hours 30 minutes" in coaching.offer_text(found, "English") and "7小时30分钟" in coaching.offer_text(found, "Chinese")
+
+
+@pytest.mark.parametrize("spans", [
+    [USUAL_NIGHT] * 8 + [EARLY] * 2,  # Only two nights.
+    [USUAL_NIGHT] * 8 + [EARLY] * 3 + [USUAL_NIGHT],  # Already back.
+    [EARLY] * 12,  # This person's usual.
+    [USUAL_NIGHT] * 8 + [((23, 30), (6, 15))] * 4,  # Less than an hour.
+    [((22, 0), (7, 30))] * 8 + [((22, 0), (6, 0))] * 4,  # Shorter than usual, but eight hours is no short night.
+    [((9, 0), (16, 30))] * 8 + [((9, 0), (14, 0))] * 3,  # Sleeps in the daytime; may be shift work.
+])
+def test_short_nights_stay_quiet_otherwise(spans):
+    assert coaching.find(slept(*spans), today=TODAY) is None
+
+
+@pytest.mark.parametrize("language,said,expected,asleep_by", [
+    (1, "I have to get up early", "bed_earlier", True), (1, "I wake up early for work", "bed_earlier", True), (0, "闹钟把我叫醒了", "bed_earlier", True),
+    (1, "I wake up too early and can't get back to sleep", "get_up", False), (0, "半夜醒了就睡不着", "get_up", False),
+    (1, "Too much to do", "protect", True), (0, "睡前一直玩手机", "phone", True), (1, "Not sure", "protect", False), (1, "my mind is racing", "todo", False)])
+def test_the_reason_decides_what_comes_first(view, language, said, expected, asleep_by):
+    session = view("P05")
+    assert session.offer().pattern == "short_sleep"
+    session.send(YES[language])
+    answer = session.send(said)["answer"]
+    assert answer.split("1. ", 1)[1].startswith(SUGGESTIONS[expected][language].split("{")[0])
+    assert ("21:" in answer) == asleep_by and ("drive" in answer or "开车" in answer) and not session.calls
+
+
+@pytest.mark.parametrize("question", ["How can I get more sleep?", "How can I sleep longer?", "怎么多睡一点", "怎么才能睡得更久"])
+def test_asking_for_more_sleep_gets_the_matching_question(view, question):
+    result = view("P01").send(question)
+    assert REASONS["early"].label[0] in result["choices"] or REASONS["early"].label[1] in result["choices"]
+
+
+def test_one_stretch_is_raised_once_even_if_the_pattern_changes(view):
+    own = own_with(nights(*[USUAL] * 8, *[LATE] * 3))
+    session = view(own=own)
+    assert session.offer().pattern == "late_sleep"
+    session.send(NO[1])
+    for record in slept(((0, 0), (5, 0)), ((0, 0), (5, 0)), ((0, 0), (5, 0))):
+        own.add_all([record])
+    session.records_changed()
+    assert session.finding() and session.offer() is None
+
+
+@pytest.mark.parametrize("language", [0, 1])
+def test_hardly_any_sleep_points_to_a_doctor_and_gives_no_tips(view, language):
+    session = view(own=own_with(slept(*[USUAL_NIGHT] * 8, *[((3, 0), (6, 0))] * 3)))
+    found = session.offer()
+    spoken = ("Chinese", "English")[language]
+    assert not found.tips and ("doctor", "医生")[1 - language] in coaching.offer_text(found, spoken)
+    assert coaching.offer_choices(found, spoken) == (coaching.GOT_IT[language],)
+    assert "[H" not in coaching.offer_text(found, spoken)  # The card shows plain text, without footnotes.
+    answer = session.send(("怎么多睡一点", "How can I get more sleep?")[language])["answer"]
+    assert ("doctor", "医生")[1 - language] in answer and "1. " not in answer
+    assert "give no tips" in session._agent.coach.runtime_facts() and not session.calls
+
+
+def test_an_earlier_answer_never_hides_the_doctor_message(view):
+    own = own_with(nights(*[USUAL] * 8, *[LATE] * 3))
+    session = view(own=own)
+    session.send(NO[1])
+    own.add_all(slept(*[((3, 0), (6, 0))] * 3))
+    session.records_changed()
+    assert session.offer() and not session.offer().tips
+    session.send(coaching.GOT_IT[1])
+    assert session.offer() is None
+
+
+def test_sensitive_reasons_for_short_nights_get_no_tips(view):
+    for said in ("I'm depressed", "i smoke weed", "我抑郁了", "抽大麻"):
+        session = view("P05")
+        session.send(YES[1])
+        answer = session.send(said)["answer"]
+        assert "1. " not in answer and session.offer() is None and not session.calls
+
+
+@pytest.mark.parametrize("question,advice", [
+    ("How can my son sleep longer?", True), ("how do I sleep longer with early classes", True), ("How do I stay asleep through the night?", True),
+    ("Did I sleep longer this week?", False), ("How can I tell if I slept longer?", False), ("How do I sleep compared with last week?", False)])
+def test_how_to_questions_are_not_read_as_questions_about_the_records(question, advice):
+    plan = plan_query(question, today=TODAY)
+    assert plan.wants_improvement == advice and (plan.task == "health") == advice
 
 
 # --- the page ------------------------------------------------------------------------

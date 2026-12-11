@@ -24,7 +24,7 @@ from sleeplens.onboarding import (
 )
 
 
-APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v2-coaching-v1"
+APP_BEHAVIOR_REVISION = "display-data-v1-prompt-v2-first-use-v1-own-records-v2-coaching-v2"
 
 
 TEXT = {
@@ -597,7 +597,7 @@ def _page(view, *, shared):
         spoken = "Chinese" if language == "中文" else "English"
         with st.container(border=True, key="offer"):
             st.markdown(coaching.offer_text(offered, spoken))
-            _choices(coaching.offer_choices(spoken), "offer")
+            _choices(coaching.offer_choices(offered, spoken), "offer")
     info = data_catalogue(view.selection.get("profile_id", "P01"), today=berlin_today())
     _first_use_header(info, language, bool(view.turns))
     _example_buttons(info, language, view.selection)

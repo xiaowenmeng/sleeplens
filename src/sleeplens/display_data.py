@@ -33,6 +33,9 @@ PROFILES = (
     dict(profile_id="P04", age=24, onset=23 * 60 + 50, wake=7 * 60 + 20,
          jitter=11, weekend=18, awakenings=(3, 4, 2, 1), deep=.18, rem=.23,
          scenario="Usually asleep around midnight, but much later on the last four nights."),
+    dict(profile_id="P05", age=31, onset=23 * 60 + 10, wake=7 * 60,
+         jitter=10, weekend=14, awakenings=(3, 4, 2, 1), deep=.18, rem=.23,
+         scenario="Usually sleeps about seven and a half hours, but gets up much earlier on the last four nights."),
 )
 # Positions within the 14-night window (0 = oldest). One absent row and two
 # explicitly unavailable records exercise both gap states.
@@ -42,7 +45,9 @@ EVENTS = {("P01", 4): (73, 5, 0), ("P01", 10): (19, -8, 31),
           ("P02", 5): (62, 87, 0), ("P02", 9): (68, 12, 16),
           ("P03", 8): (41, -3, 13),
           ("P04", 10): (118, 22, 0), ("P04", 11): (131, 31, 0),
-          ("P04", 12): (124, 12, 0), ("P04", 13): (139, 27, 0)}
+          ("P04", 12): (124, 12, 0), ("P04", 13): (139, 27, 0),
+          ("P05", 10): (6, -118, 0), ("P05", 11): (11, -126, 0),
+          ("P05", 12): (4, -112, 0), ("P05", 13): (9, -131, 0)}
 
 
 def _after_midnight(day: date, minutes: int) -> datetime:

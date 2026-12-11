@@ -49,13 +49,13 @@ The fictional brand's product team. The brand covers development, running and co
 | Judge a value | Is my deep sleep share from last night normal? | Uses published sources where they exist, then compares with the person's own other nights. Without a source, it compares only with their own nights and says so |
 | Explain metrics | What does deep sleep mean? | Based on product definitions and public sleep information |
 | Give general sleep advice | How can I keep a more regular schedule? | Only general advice supported by sources, not a personal treatment plan |
-| Offer help first | Falling asleep much later than usual for several nights | Only after at least 3 nights in a row, each an hour or more later than the person's own usual. It asks before advising, and does not keep asking after a no. Late sleep is the only situation covered so far |
+| Offer help first | Falling asleep much later than usual, or sleeping much less than usual, for several nights | Only after at least 3 nights in a row, each an hour or more later than the person's own usual, or an hour or more shorter and typically under 7 hours. It asks before advising and raises the same run of nights once. When someone typically sleeps under about 4 hours, it gives no tips and points to a doctor |
 | Recommend something specific | How can I fall asleep earlier? Does milk help? | Picks one or two that fit and says how solid the evidence is. Never recommends medicine or melatonin, or says what caused a late night |
 | Refer back to earlier answers | Whose number was that, and for which day? | Remembers the current conversation only |
 
 ### Data covered
 
-- **Profiles:** P01 to P04 are fictional, do not represent real people, and are view-only. My records holds the nights a user fills in.
+- **Profiles:** P01 to P05 are fictional, do not represent real people, and are view-only. My records holds the nights a user fills in.
 - **My records:** The times of falling asleep and waking up are required. Sleep stages are optional. Nights can be typed in, or uploaded from a file exported by a watch or health app (CSV, TXT, TSV, JSON, Apple Health XML or ZIP) and checked in a preview before saving. The export formats follow published descriptions and have not yet been tested with real exports. Dates are not limited to the last 14 days. Anything not filled in is reported as missing, never estimated.
 - **About the user (optional):** Age, weight and days of exercise a week. They help general advice fit; SleepLens never judges weight or calculates BMI.
 - **Dates:** The 14 most recent waking dates up to today, in Berlin time. "Last night" means the sleep that ended this morning.
@@ -88,7 +88,7 @@ If a user mentions self-harm, an overdose, trouble breathing, domestic violence,
 - Use made-up scenarios only. Do not enter real health information about yourself or anyone else.
 - Questions that need an AI answer are sent to a third-party model service.
 - Sharing mode saves only operating information, such as timing and usage, and not the conversation. **When run locally, conversations are saved in the `artifacts/` folder on that computer.**
-- P01–P04 are sample profiles that any visitor can select, not personal accounts.
+- P01–P05 are sample profiles that any visitor can select, not personal accounts.
 - Nights a user fills in are kept in that user's own browser, not saved on the server in sharing mode, and other visitors cannot see them. When the user asks a question, the records it needs, and any age, weight or activity filled in, are sent to the third-party model service. Uploaded files are read in memory and not saved. There are no user accounts; accounts and proper data protection are required before any real data is connected.
 
 ## 6. What it says when it cannot answer
@@ -100,7 +100,7 @@ A check on December 10, 2026, found five gaps: people over 60, heart rate, naps,
 | Judging whether someone over 60 or under 18 sleeps enough | Says the reference ranges only cover ages 18–60 and makes no judgment |
 | Asking about heart rate, blood oxygen, snoring, naps, dreams, a sleep score and similar | Says the records do not include it and lists what they do include |
 | Asking about more than 14 days, such as the last 30 days or last month | Says 14 days is the maximum and answers for the latest 14 |
-| Asking for a profile that does not exist, such as P05 | Says so and lists the available profiles |
+| Asking for a profile that does not exist, such as P09 | Says so and lists the available profiles |
 | A question that is unclear or not about sleep | Says it may be unclear or out of scope and gives example questions |
 | The AI service is unreachable or not set up | Says the AI service is the problem; record lookups, reports and definitions still work |
 

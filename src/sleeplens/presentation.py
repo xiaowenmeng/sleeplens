@@ -12,7 +12,7 @@ WARNING_TEXT = {
 }
 
 ERROR_TEXT = {
-    "unknown_profile": "请选择P01到P04中的一个。",
+    "unknown_profile": "请选择P01到P05中的一个。",
     "invalid_compare_previous": "比较选项必须是布尔值。",
     "invalid_date": "请输入真实日期，格式为YYYY-MM-DD。",
     "invalid_period": "请选择一个醒来日期，或正好包含7天、14天的起止日期。",

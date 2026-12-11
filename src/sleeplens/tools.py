@@ -22,7 +22,7 @@ ANALYZE_TOOL_SCHEMA = {
     "function": {
         "name": ANALYZE_TOOL_NAME,
         "description": (
-            "Read sleep records for P01, P02, P03, P04, or ME (the user's own entries, when they have any) and calculate statistics "
+            "Read sleep records for P01, P02, P03, P04, P05, or ME (the user's own entries, when they have any) and calculate statistics "
             "for one completed waking date (start_date=end_date, compare_previous=false), a completed seven-day period, or a 14-day period "
             "(compare_previous=false; to compare its two weeks, request its later seven days with compare_previous=true). "
             "Explicit user dates override page defaults; never expand a single date into a week. A seven-day period can optionally compare "

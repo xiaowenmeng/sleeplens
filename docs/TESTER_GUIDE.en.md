@@ -5,7 +5,7 @@
 ## How to use it
 
 1. **Choose a language** at the top: English or 中文.
-2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01 to P04).
+2. **Pick whose sleep to ask about.** Either fill in some made-up nights under **My records**, or choose a sample profile (P01 to P05).
 3. **Type a question** in the chat box. Follow-up questions work too.
 
 To change the profile or dates (one night, 7 days or 14 days), open the sidebar at the top left and click **View records**. This starts a new conversation.
@@ -31,7 +31,7 @@ The app finds the matching records, an AI model writes the answer, and the app c
 | Understand a value | Was my deep sleep normal last night? |
 | Get general advice | How can I keep a more regular sleep schedule? |
 | Follow up | Which night was that? |
-| Let it speak first | Choose P04 in the sidebar, or upload the sample file. It should notice the late nights and offer ideas |
+| Let it speak first | Choose P04 in the sidebar, or upload the sample file: it should notice the late nights and offer ideas. Then choose P05: it should notice the short nights instead |
 | Ask for recommendations | How can I fall asleep earlier? Does chamomile tea help? |
 | Upload a file | Upload the sample file, then ask: How did I sleep this week? |
 | Use details about you | Fill in how often you exercise, then ask: How can I sleep better? |

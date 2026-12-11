@@ -18,6 +18,7 @@ from statistics import median
 from typing import Callable
 
 from sleeplens import own_records
+from sleeplens.presentation import sleep_length
 from sleeplens.query_policy import plan_query
 
 ZH = "Chinese"
@@ -31,9 +32,22 @@ class Finding:
     start: date  # Waking dates of the run.
     end: date
     nights: int
-    recent: int  # Typical value during the run, in the pattern's own unit.
-    usual: int
-    usual_wake: int  # Minutes after midnight.
+    recent_onset: int  # Typical times, in minutes after noon.
+    usual_onset: int
+    recent_wake: int  # Minutes after midnight.
+    usual_wake: int
+    recent_sleep: int  # Minutes asleep.
+    usual_sleep: int
+
+    @property
+    def key(self):
+        """What an answer is remembered under: the doctor message is never covered by an earlier offer."""
+        return self.pattern if self.tips else "very_little"
+
+    @property
+    def tips(self):
+        """With hardly any sleep, a doctor is the right advice and tips are not."""
+        return self.recent_sleep >= 240
 
 
 def _onset(record):
@@ -65,16 +79,35 @@ def _unusual_run(records, today, value, step, *, at_least=3, history=7, look_bac
     return best
 
 
-def _late(records, today):
-    found = _unusual_run(records, today, _onset, 60)
+def _wake(record):
+    clock = datetime.fromisoformat(record.wake_time)
+    return clock.hour * 60 + clock.minute
+
+
+def _found(key, records, today, value, step):
+    found = _unusual_run(records, today, value, step)
     if not found:
         return None
     run, before = found
-    usual = median(map(_onset, before))
-    if not 480 <= usual <= 1020:  # Usually asleep between 20:00 and 05:00; anything else may be shift work.
+    typical = {name: [int(median(map(read, nights))) for nights in (run, before)]
+               for name, read in (("onset", _onset), ("wake", _wake), ("sleep", lambda r: r.sleep_min))}
+    if not 480 <= typical["onset"][1] <= 1020:  # Usually asleep between 20:00 and 05:00; anything else may be shift work.
         return None
-    wake = [clock.hour * 60 + clock.minute for r in before if (clock := datetime.fromisoformat(r.wake_time))]
-    return Finding("late_sleep", run[0].record_date, run[-1].record_date, len(run), int(median(map(_onset, run))), int(usual), int(median(wake)))
+    return Finding(key, run[0].record_date, run[-1].record_date, len(run), *typical["onset"], *typical["wake"], *typical["sleep"])
+
+
+def _late(records, today):
+    return _found("late_sleep", records, today, _onset, 60)
+
+
+def _short(records, today):
+    """An hour less than usual, and under the seven hours generally advised for adults."""
+    found = _found("short_sleep", records, today, lambda r: -r.sleep_min if _onset(r) is not None else None, 60)
+    return found if found and found.recent_sleep < 420 else None
+
+
+def _length(minutes, zh):
+    return sleep_length(round(minutes / 5) * 5, "Chinese" if zh else "English")
 
 
 def _clock(minutes, *, after_noon=True, step=5):
@@ -83,7 +116,7 @@ def _clock(minutes, *, after_noon=True, step=5):
 
 
 # --- what to try -----------------------------------------------------------
-# key -> (Chinese, English). {usual_wake} and {coffee} come from the records.
+# key -> (Chinese, English). The {times} come from the records.
 
 SUGGESTIONS = {
     "wake_time": ("**就算睡晚了，也按平时的时间起床{usual_wake}。** 固定起床时间最有用，NHS 也建议不要靠睡懒觉补回来。[H4:FirstSteps]",
@@ -98,6 +131,12 @@ SUGGESTIONS = {
                "**If you're lying there awake, get up.** Do something quiet and go back when you feel sleepy, so your bed stays linked with sleep.[H3:StimulusControl]"),
     "stop_time": ("**给自己定一个收工时间，设个闹钟。** 睡前留出一小时做安静的事，比忙到最后一刻直接躺下更容易放松。[H2:WindDown]",
                   "**Pick a time to stop for the night, and set an alarm for it.** Aim to keep the last hour before bed quiet, instead of going straight from work to bed.[H2:WindDown]"),
+    "bed_earlier": ("**早起的日子，把睡觉时间也往前挪{asleep_by}。** NHLBI 建议给睡眠留够时间；CDC 对18到60岁成年人的一般建议是每天至少7小时。[H2:Schedule][H1:AdultDuration]",
+                    "**On days that start early, move your bedtime earlier too{asleep_by}.** NHLBI's advice is to allow enough time for sleep, and CDC's general recommendation for adults aged 18 to 60 is at least seven hours.[H2:Schedule][H1:AdultDuration]"),
+    "protect": ("**先把睡觉的时间定下来，再安排别的事{asleep_by}。** 睡眠最容易被别的事挤掉，所以先给它留够时间。[H2:Schedule]",
+                "**Decide your sleep time first and fit the evening around it{asleep_by}.** Sleep is easy to squeeze out, so set aside enough time for it up front.[H2:Schedule]"),
+    "nap": ("**白天实在困，就在午后早些时候小睡，别超过20分钟。** 睡太久或太晚，晚上可能更难睡着。[H2:Naps]",
+            "**If you need a nap, keep it under 20 minutes and early in the afternoon.** Long or late naps can make it harder to fall asleep at night.[H2:Naps]"),
     "wind_down": ("**睡前一小时只做安静的事，** 比如看书、听音乐或拉伸，把灯调暗。[H2:WindDown]",
                   "**Keep the last hour before bed for something quiet,** like reading, music or gentle stretching, with the lights low.[H2:WindDown]"),
     "shower": ("**睡前一到两小时洗个热水澡。** 一篇汇总17项研究的综述发现，这样做的人睡着得更快，十分钟就可能有用，不过最佳时间还没有定论。[H16:WarmShower]",
@@ -149,6 +188,16 @@ REASONS = {
     "not_sleepy": Reason(("躺下也不困", "I'm just not sleepy"),
                          r"not (?:\w+ )?(?:sleepy|tired)|wide awake|no(?:t)? sleep(?:y|iness)|(?:不|没)(?:觉得|感到|有)?(?:困|睡意)|很精神|清醒得很",
                          ("那重点是把生物钟往回拉：", "Then the aim is to nudge your body clock back:"), ("wake_time", "daylight"), ("coffee", "shower", "warm_drink")),
+    "early": Reason(("要早起", "I have to get up early"), r"\bearly\b|alarm|(?:have|need) to (?:get|wake) up|commut\w+|\b(?:morning|8 ?am) (?:class|shift|lecture)\w*|早起|早课|早班|早八|闹钟|起得早|上早",
+                    ("起床时间动不了，那就调整睡觉这一头：", "If the morning can't move, the evening has to:"), ("bed_earlier", "stop_time"), ("phone", "nap", "shower")),
+    "waking": Reason(("醒了就睡不着", "I wake up and can't get back to sleep"), r"back to sleep|(?:keep|kept) waking|w[ao]ke? up (?:too early|a lot|in the (?:middle of the )?night|at night|during the night)|半夜(?:总|老|会|就)?醒|早醒|醒得太?早|醒(?:了|来)?(?:就|后|以后|之后|再)?(?:也|都|就)?睡不|睡不回去",
+                     ("那先从醒来之后怎么做开始：", "Then I'd start with what you do when you wake:"), ("get_up", "wind_down"), ("todo", "coffee", "nap")),
+    "busy_short": Reason(("事情太多", "Too much to do"), r"\bwork|stud(?:y|ies|ying)|deadline|busy|exam|homework|assignment|project|too much|\bjob\b|忙|加班|工作|学习|作业|考试|赶(?:论文|项目|ddl)|复习|事情?(?:太|很)多",
+                         ("那就先把睡觉的时间护住：", "Then protect the sleep itself first:"), ("protect", "stop_time"), ("todo", "nap", "coffee")),
+    "phone_short": Reason(("睡前一直玩手机", "I stay up on my phone"), r"phone|scroll|tik ?tok|video|youtube|netflix|screen|gam(?:e|ing)|series|手机|刷|视频|追剧|游戏|屏幕",
+                          ("那最直接的就是从手机下手：", "Then the phone is the place to start:"), ("phone", "protect"), ("wind_down", "shower", "nap")),
+    "unsure_short": Reason(("说不清", "Not sure"), r"not sure|no idea|don'?t know|dunno|unsure|说不清|不知道|不清楚|不确定",
+                           ("没关系，先从最基本的两样开始：", "That's fine. I'd start with the two basics:"), ("protect", "wind_down"), ("phone", "coffee", "shower")),
     "unsure": Reason(("说不清", "Not sure"), r"not sure|no idea|don'?t know|dunno|unsure|说不清|不知道|不清楚|不确定",
                      ("没关系，先从最基本、也最有用的两样开始：", "That's fine. I'd start with the two basics:"), ("wake_time", "wind_down"), ("phone", "shower", "warm_drink")),
 }
@@ -161,35 +210,51 @@ class Pattern:
     key: str
     find: Callable
     offer: Callable  # (finding, zh) -> what was noticed
+    want: tuple[str, str]  # Ends the offer.
     ask: tuple[str, str]
-    reasons: tuple[str, ...]
+    reasons: tuple[str, ...]  # The last one is "not sure".
 
 
 PATTERNS = (
     Pattern("late_sleep", _late,
-            lambda f, zh: (f"你最近{f.nights}晚都到**{_clock(f.recent)}**左右才睡着，平时大概是**{_clock(f.usual)}**。" if zh else
-                           f"You've fallen asleep around **{_clock(f.recent)}** on your last {f.nights} nights. Your usual is about **{_clock(f.usual)}**."),
+            lambda f, zh: (f"你最近{f.nights}晚都到**{_clock(f.recent_onset)}**左右才睡着，平时大概是**{_clock(f.usual_onset)}**。" if zh else
+                           f"You've fallen asleep around **{_clock(f.recent_onset)}** on your last {f.nights} nights. Your usual is about **{_clock(f.usual_onset)}**."),
+            ("要不要我给你一些早点入睡的建议？", "Want some ideas for getting back to it?"),
             ("最近主要是什么让你睡得晚？", "What's mostly keeping you up?"),
             ("not_sleepy", "mind", "phone", "busy", "unsure")),
+    Pattern("short_sleep", _short,
+            lambda f, zh: (f"你最近{f.nights}晚每晚大约只睡了**{_length(f.recent_sleep, zh)}**，平时大概有**{_length(f.usual_sleep, zh)}**。" if zh else
+                           f"You've slept about **{_length(f.recent_sleep, zh)}** a night on your last {f.nights} nights. You usually get around **{_length(f.usual_sleep, zh)}**."),
+            ("要不要我给你一些多睡一点的建议？", "Want some ideas for getting more sleep?"),
+            ("最近主要是什么让你睡得少？", "What's mostly cutting your nights short?"),
+            ("early", "busy_short", "phone_short", "waking", "unsure_short")),
 )
 _BY_KEY = {pattern.key: pattern for pattern in PATTERNS}
-_DEFAULT = "late_sleep"  # Whose question and reasons a plain "help me fall asleep" uses.
 
+# Shown instead of an offer when there is hardly any sleep on record. No source tags: the offer card has no footnotes.
+VERY_LITTLE = ("这已经非常少了。如果记录没有错，请尽快联系医生，这不适合靠小建议来解决。没睡够时请不要开车。",
+               "That's very little. If the records are right, please contact a doctor soon; this isn't something to fix with tips. Please don't drive while you're this short on sleep.")
+GOT_IT = ("知道了", "Got it")
 YES, NO, MORE = ("好，给我一些建议", "Yes, give me some ideas"), ("不用了", "No, thanks"), ("还有别的办法吗", "More ideas")
 
 
 def find(records, *, today):
     """The first pattern these nights show, or None."""
-    return next((found for pattern in PATTERNS if (found := pattern.find(records, today))), None)
+    found = [item for pattern in PATTERNS if (item := pattern.find(records, today))]
+    # Barely sleeping matters more than when it started.
+    return next((item for item in found if not item.tips), found[0] if found else None)
 
 
 def offer_text(finding, language):
     zh = language == ZH
-    return _BY_KEY[finding.pattern].offer(finding, zh) + ("要不要我给你一些早点入睡的建议？" if zh else " Want some ideas for getting back to it?")
+    if not finding.tips:
+        return _BY_KEY["short_sleep"].offer(finding, zh) + ("" if zh else " ") + VERY_LITTLE[0 if zh else 1]
+    pattern = _BY_KEY[finding.pattern]
+    return pattern.offer(finding, zh) + ("" if zh else " ") + pattern.want[0 if zh else 1]
 
 
-def offer_choices(language):
-    return (YES[language != ZH], NO[language != ZH])
+def offer_choices(finding, language):
+    return tuple(pair[language != ZH] for pair in ((YES, NO) if finding.tips else (GOT_IT,)))
 
 
 # --- the conversation ------------------------------------------------------
@@ -215,16 +280,19 @@ _WANTS = re.compile(
     r"(?:怎么|如何|怎样|怎么样才能|有(?:什么|没有|啥)(?:好)?(?:办法|方法|建议|技巧)|建议|推荐|帮我|帮助我|教我).{0,10}(?:入睡|早(?:点|些|一点)?睡|睡着|快点睡)|"
     r"(?:入睡|早睡|助眠).{0,4}(?:建议|办法|方法|技巧|小妙招)|(?:睡不着|难入睡|入睡困难).{0,6}(?:怎么办|咋办|有什么(?:办法|建议))", re.I)
 _ASKS_ABOUT = re.compile(r"\b(?:help|helps|work|works|good|worth|should i|can i|effective|useful|try|make me sleepy)\b|有用|有效|管用|能帮|有帮助|好不好|可以(?:试|喝|帮)|要不要|助眠|帮助(?:睡眠|入睡)|行吗", re.I)
+_WANTS_MORE = re.compile(
+    r"(?:\b(?:tips?|ideas?|advice|recommend\w*|suggest\w*|help|ways?)\b|\bhow (?:do|can|could|should|to|would)\b|\bwhat (?:can|should|could) i\b).{0,40}\b(?:(?:get|getting|have) (?:some |a bit |a little |much )?more sleep|sleep(?:ing)? (?:for )?(?:longer|more))\b|"
+    r"(?:怎么|如何|怎样|有什么(?:办法|方法|建议)|建议|推荐|帮我).{0,10}(?:睡(?:得)?(?:更|再)?(?:久|长)一?点?|多睡(?:一?会儿?|一?点|一些)?|睡够)", re.I)
 # The app only answers by itself when it understands every part of a request.
 # Any word left over once these are taken out (an illness, an age, another
 # remedy, someone else) may change the answer, so the usual path takes it.
 _FILLER_EN = frozenset("""a about actually all also always am an and any anything are asleep at back be bed bedtime been before better can can't cannot cant couldn't could
-do does don't drink drinking earlier early easier easily every evening evenings fall falling fast faster few for get getting give go going good have having hello help helpful helping helps hey hi
+do does don't drink drinking earlier early enough longer getting easier easily every evening evenings fall falling fast faster few for get getting give go going good have having hello help helpful helping helps hey hi
 how i i'd i'm i've idea ideas if in is it just keep know late later lately like make makes maybe me more much my need never night nights normally not now of off on only or please
 quick quicker quickly really recommend recommendation recommendations recommended should sleep sleepier sleeping sleepy so some something sometimes soon sooner still struggling struggle suggest suggestion suggestions
 sleeplens take taking thanks that the then there these things this time tip tips to tonight trick tricks trouble try trying up use usually very want warm way ways we what what's when while will with work working works worth would writing
 yes you your advice hard effective useful actually again bit cup glass hot natural simple best""".split())
-_FILLER_ZH = re.compile(r"怎么办|睡不着觉?|难以?入睡|入睡困难|早睡早起|睡觉|入睡|助眠|早睡|睡眠|睡着|睡前|睡得?|帮助|帮忙|帮|怎么样?|如何|怎样|才能|什么|办法|方法|建议|技巧|小妙招|推荐|有没有|有用|有效|管用|可以|能够?|能不能|应该|要不要|好不好|"
+_FILLER_ZH = re.compile(r"怎么办|睡不着觉?|难以?入睡|入睡困难|早睡早起|睡觉|入睡|助眠|早睡|睡眠|睡着|睡前|多睡|久|长|够|多|更|再|会儿?|睡得?|帮助|帮忙|帮|怎么样?|如何|怎样|才能|什么|办法|方法|建议|技巧|小妙招|推荐|有没有|有用|有效|管用|可以|能够?|能不能|应该|要不要|好不好|"
                         r"早一?点|早些|快一?点|更?快|更?早|容易|总是|老是|一直|经常|最近|每天|每晚|今晚|晚上|这几天|现在|还是|但是|可是|因为|所以|如果|一些|一点|一下|怎么办|咋办|请问|你好|谢谢|知道|觉得|试试|试|喝|杯|一|点|些|给|让|教|我|你|想|要|有|没|不|很|就|都|也|去|来|到|了|吗|呢|吧|啊|呀|嘛|的|得|地|在|和|会|好|行|对|是|上|床")
 
 
@@ -252,6 +320,8 @@ class Coach:
         self._offered = False
         self._asked = self._suggested = None  # Turn number of our last question / suggestions.
         self._given, self._queue, self._all_given = [], [], []
+        self._pattern = PATTERNS[0]  # Whose question and reasons are in play.
+        self._cause = None  # The reason the latest suggestions were for.
 
     def look(self, finding, *, offered):
         self.finding, self._offered, self.settled = finding, offered, False
@@ -259,14 +329,21 @@ class Coach:
     def runtime_facts(self):
         if not self.finding:
             return ""
+        if not self.finding.tips:
+            return (f"Runtime fact: {offer_text(self.finding, 'English')} The app raises this itself. If the user asks for sleep advice, "
+                    "give no tips; say a doctor is the right person to ask. Never name a condition or suggest a medicine or supplement.\n")
         return (f"Runtime fact: {offer_text(self.finding, 'English')} The app raises this itself. If the user asks for sleep advice, choose one or two suggestions that fit it and say which you'd start with. "
                 "Never say why it happened, name a condition, or suggest a medicine or supplement.\n")
 
     def reply(self, question, language, turn, *, today):
         zh, said = language == ZH, question.strip()
-        if self._offered and (said in YES or (turn == 1 and _PLAIN_YES.fullmatch(said))):
-            self.settled, self._asked = True, turn
-            ask = _BY_KEY[self.finding.pattern].ask
+        if self._offered and not self.finding.tips and (said in GOT_IT or (turn == 1 and (_PLAIN_YES.fullmatch(said) or _PLAIN_NO.fullmatch(said)))):
+            self.settled = True
+            return Advice("好。看医生时可以带上这些记录，需要的话我可以帮你整理。" if zh else "Okay. The records can be useful to bring along, and I can look any of them up for you.", "declined")
+        if self._offered and self.finding.tips and (said in YES or (turn == 1 and _PLAIN_YES.fullmatch(said))):
+            self.settled = True
+            self._asked, self._pattern = turn, _BY_KEY[self.finding.pattern]
+            ask = self._pattern.ask
             return Advice((f"好。先问一句：{ask[0]}" if zh else f"Sure. One quick question first: {ask[1][0].lower() + ask[1][1:]}"), "asked", self._labels(zh))
         if self._offered and (said in NO or (turn == 1 and _PLAIN_NO.fullmatch(said))):
             self.settled = True
@@ -285,33 +362,39 @@ class Coach:
         for pattern, verdict in VERDICTS:
             if _ASKS_ABOUT.search(said) and re.search(pattern, said, re.I) and _understood(said, pattern, r"\btea\b|茶"):
                 return Advice(verdict[0 if zh else 1], "verdict")
-        if _WANTS.search(said):
+        wanted = "late_sleep" if _WANTS.search(said) else "short_sleep" if _WANTS_MORE.search(said) else None
+        if wanted:
             plan = plan_query(said, today=today)
             if plan.metrics or plan.period or plan.special_population or plan.population_scope in {"mixed", "unclear"}:
                 return None
-            reason = next((key for key, item in REASONS.items() if key != "unsure" and _understood(said, item.words, _AROUND_REASONS)
-                           and re.search(item.words, said, re.I)), None)
+            pattern = _BY_KEY[wanted]
+            reason = next((key for key in pattern.reasons[:-1] if _understood(said, REASONS[key].words, _AROUND_REASONS)
+                           and re.search(REASONS[key].words, said, re.I)), None)
             if not reason and not _understood(said):
                 return None
-            self.settled = self._offered  # They asked before answering the offer, so it is dealt with.
+            self.settled, self._pattern = self._offered, pattern  # They asked before answering the offer, so it is dealt with.
+            if self.finding and not self.finding.tips:
+                return Advice(offer_text(self.finding, language), "declined")
             if reason:
                 return self._suggest(reason, zh, turn)
-            advice = self._suggest("unsure", zh, turn, lead=("先从这两样开始：", "I'd start with these two:"))
+            advice = self._suggest(pattern.reasons[-1], zh, turn, lead=("先从这两样开始：", "I'd start with these two:"))
             self._asked = turn
-            ask = _BY_KEY[_DEFAULT].ask[0 if zh else 1]
+            ask = pattern.ask[0 if zh else 1]
             return Advice(advice.text.rsplit("\n\n", 1)[0] + "\n\n" + (f"{ask}告诉我，我可以说得更有针对性。" if zh else f"{ask} Tell me and I can be more specific."), "suggested", self._labels(zh)[:-1])
         return None
 
-    @staticmethod
-    def _labels(zh):
-        return tuple(REASONS[key].label[0 if zh else 1] for key in _BY_KEY[_DEFAULT].reasons)
+    def _labels(self, zh):
+        return tuple(REASONS[key].label[0 if zh else 1] for key in self._pattern.reasons)
 
-    @staticmethod
-    def _reason(said):
-        exact = next((key for key, item in REASONS.items() if said in item.label), None)
+    def _reason(self, said):
+        reasons = {key: REASONS[key] for key in self._pattern.reasons}
+        exact = next((key for key, item in reasons.items() if said in item.label), None)
         if exact or len(said) > 120 or re.search(r"[?？]|\b(?:how|what|when|why|did|does|show)\b|多少|几点|为什么|怎么|吗|\b(?:never|don't) mind\b|算了", said, re.I) or _NOT_HERE.search(said):
             return exact
-        return next((key for key, item in REASONS.items() if re.search(item.words, said, re.I)), None)
+        # Reasons from the other situations count too. "Waking too early" is not "getting up early",
+        # and "phone" and "busy" are named more exactly than "my mind won't stop".
+        order = sorted([*reasons, *(key for key in REASONS if key not in reasons)], key=lambda key: (key == "mind") - (key == "waking"))
+        return next((key for key in order if re.search(REASONS[key].words, said, re.I)), None)
 
     def _remember(self, keys):
         self._all_given += [key for key in keys if key not in self._all_given]
@@ -319,22 +402,29 @@ class Coach:
     def _line(self, key, zh):
         found = self.finding
         wake = f"{_clock(found.usual_wake, after_noon=False)}" if found else None
-        coffee = _clock(found.usual - 480, step=30) if found else None  # Eight hours before the usual time.
+        coffee = _clock(found.usual_onset - 480, step=30) if found else None  # Eight hours before the usual time.
+        asleep_by = None
+        if found and found.pattern == "short_sleep" and self._cause != "unsure_short":
+            # Enough time before the current wake-up for this person's usual night, if that is a sensible hour.
+            target = (found.recent_wake - found.usual_sleep - 720) % 1440
+            asleep_by = _clock(target, step=15) if 510 <= target <= 840 else None  # 20:30 to 02:00
         return SUGGESTIONS[key][0 if zh else 1].format(
+            asleep_by="" if not asleep_by else f"，尽量靠近{asleep_by}睡着" if zh else f", as close to being asleep by {asleep_by} as you can manage",
             usual_wake="" if not wake else f"（大概{wake}）" if zh else f" (about {wake})",
             coffee="" if not coffee else f"到{coffee}之前" if zh else f", before about {coffee}")
 
     def _suggest(self, key, zh, turn, *, lead=None):
-        reason = REASONS[key]
+        reason, self._cause = REASONS[key], key
         self._given = [item for item in reason.first]
         queue = list(reason.then)
-        if key in {"not_sleepy", "unsure"} and own_records.about_visitor().get("activity") in {"none", "1-2"}:
+        if key in {"not_sleepy", "unsure", "unsure_short"} and own_records.about_visitor().get("activity") in {"none", "1-2"}:
             queue.insert(0, "move")  # Only for people who said they rarely exercise.
         self._queue, self._suggested, self._asked = queue, turn, None
         self._remember(self._given)
         lines = "\n\n".join(f"{number}. {self._line(item, zh)}" for number, item in enumerate(self._given, 1))
+        safe = "" if self._pattern.key != "short_sleep" else "困的时候请不要开车。[H4:WhenToSeekHelp]" if zh else " And please don't drive when you feel sleepy.[H4:WhenToSeekHelp]"
         close = ("只想做一件的话，我会选第一个，先试几晚。" if zh else "If you only do one, I'd make it the first. Give it a few nights.")
-        return Advice(f"{(lead or reason.lead)[0 if zh else 1]}\n\n{lines}\n\n{close}", "suggested", (MORE[0 if zh else 1],))
+        return Advice(f"{(lead or reason.lead)[0 if zh else 1]}\n\n{lines}\n\n{close}{safe}", "suggested", (MORE[0 if zh else 1],))
 
     def _more(self, zh, turn):
         now, self._queue = self._queue[:2], self._queue[2:]

@@ -119,7 +119,7 @@ def analyze_sleep(profile_id: str, start_date: str, end_date: str,
         return result
 
     if type(profile_id) is not str or profile_id not in KNOWN_PROFILES:
-        return fail("invalid_input", "unknown_profile", "Choose one profile: P01, P02, P03, P04, or ME for the user's own records.")
+        return fail("invalid_input", "unknown_profile", "Choose one profile: P01, P02, P03, P04, P05, or ME for the user's own records.")
     if type(compare_previous) is not bool:
         return fail("invalid_input", "invalid_compare_previous", "compare_previous must be a boolean.")
     try:

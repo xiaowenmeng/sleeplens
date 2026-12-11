@@ -80,6 +80,6 @@ def runtime_facts():
     if not about:
         return ""
     parts = {"age": lambda v: f"age {v}", "weight_kg": lambda v: f"weight {_kilograms(v)}", "activity": lambda v: f"exercises {ACTIVITY_TEXT[v][0]}"}
-    return (f"Runtime fact: the user says about themselves: {', '.join(parts[name](value) for name, value in about.items())}. This is not about P01-P04. "
+    return (f"Runtime fact: the user says about themselves: {', '.join(parts[name](value) for name, value in about.items())}. This is not about P01-P05. "
             "Use it only where it changes the answer, for example so general sleep advice fits how active they already are. "
             "Don't recite it, judge their weight, work out a BMI, suggest losing weight, or say it caused their sleep.\n")

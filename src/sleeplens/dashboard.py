@@ -68,7 +68,8 @@ class DashboardSession:
         found = self.finding()
         if not found:
             return None
-        covered = self._answered().get(found.pattern)
+        answered = self._answered()  # One stretch of nights is raised once, whichever pattern it shows first.
+        covered = max(answered.values(), default=None) if found.tips else answered.get(found.key)
         return None if covered and found.start.isoformat() <= covered else found
 
     def _answered(self):
@@ -123,7 +124,7 @@ class DashboardSession:
         with using(self.own):
             result = self._agent.ask(question, selected_query=self.selection or None)
         if offered and self._agent.coach.settled:
-            self._answered()[offered.pattern] = offered.end.isoformat()
+            self._answered()[offered.key] = offered.end.isoformat()
             if self.answered_offer is None:
                 self.answered_offer = (offered, len(self.turns))
         result["request_timeout_seconds"] = self._settings.timeout_seconds if self._settings else None

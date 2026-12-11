@@ -367,7 +367,7 @@ class ChatSession:
         own = own_records.active()
         if own:
             system += (f"Runtime fact: profile ME holds the user's own records, which they typed in or uploaded: {len(own)} night(s) between "
-                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P04 are sample profiles of other, made-up people.\n")
+                       f"{own.dates[0].isoformat()} and {own.dates[-1].isoformat()}. Call them \"your records\", never ME or synthetic. P01-P05 are sample profiles of other, made-up people.\n")
         system += about_you.runtime_facts() + self.coach.runtime_facts()
         if evaluation_fixture is True:
             system += ("Runtime evaluation provenance: this input is a developer-authored fictional or general-knowledge "
@@ -560,7 +560,7 @@ class ChatSession:
             """ "Last night or the night before?" needs two records, not one period."""
             nights = two_nights(question, today=berlin_today())
             profile = plan.profile_id or (selected_query or {}).get("profile_id")
-            people = sorted({name.upper() for name in re.findall(r"p0[1-4]", question, re.I)})
+            people = sorted({name.upper() for name in re.findall(r"p0[1-5]", question, re.I)})
             if people and own_records.active() and names_own_records(question):
                 people.append(OWN_PROFILE_ID)
             night = plan.period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
