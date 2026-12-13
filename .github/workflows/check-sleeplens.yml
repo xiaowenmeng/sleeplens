@@ -1,0 +1,44 @@
+name: Check SleepLens login
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/check-sleeplens.yml'
+
+permissions: {}
+
+jobs:
+  login-page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install browser client
+        run: python -m pip install playwright==1.56.0
+      - name: Check the public login screen without signing in
+        run: |
+          python - <<'PY'
+          import time
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(channel="chrome")
+              page = browser.new_page()
+              page.goto("https://sleeplensgroupd.streamlit.app/", wait_until="domcontentloaded")
+              deadline = time.monotonic() + 150
+              while time.monotonic() < deadline:
+                  wake = page.get_by_role("button", name="Yes, get this app back up!")
+                  if wake.is_visible():
+                      wake.click()
+                  if any(frame.locator('input[type="password"]').is_visible()
+                         for frame in page.frames if frame.url.startswith("https://sleeplensgroupd.streamlit.app/")):
+                      print("SleepLens login is available.")
+                      break
+                  page.wait_for_timeout(3000)
+              else:
+                  raise SystemExit("SleepLens login did not appear.")
+              browser.close()
+          PY
