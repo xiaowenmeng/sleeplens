@@ -21,6 +21,7 @@ class Settings:
     request_limit: int = 200
     max_concurrent: int = 2
     max_input_chars: int = 120000
+    daily_limit: int = 0
 
     @property
     def has_api_key(self) -> bool:
@@ -50,12 +51,14 @@ def load_settings(env_path: Path | None = None) -> Settings:
         raise ConfigError("DEEPSEEK_TIMEOUT_SECONDS 必须在5–30之间。")
     try:
         limit = int(os.environ.get("SLEEPLENS_REQUEST_LIMIT", "200"))
+        shared = os.environ.get("SLEEPLENS_SHARE_MODE", "0").lower() in {"1", "true"}
+        daily = int(os.environ.get("SLEEPLENS_DAILY_REQUEST_LIMIT", "200" if shared else "0"))
         concurrent = int(os.environ.get("SLEEPLENS_MAX_CONCURRENT", "2"))
         chars = int(os.environ.get("SLEEPLENS_MAX_INPUT_CHARS", "120000"))
     except ValueError:
         raise ConfigError("服务额度、并发和输入长度必须为整数。") from None
     # Zero disables only the lifetime request cap; admission limits still apply.
-    if not 0 <= limit <= 100000 or not 1 <= concurrent <= 20 or not 1000 <= chars <= 500000:
+    if not 0 <= limit <= 100000 or not 0 <= daily <= 100000 or not 1 <= concurrent <= 20 or not 1000 <= chars <= 500000:
         raise ConfigError("服务额度、并发或输入长度配置超出范围。")
     root = (env_path.parent if env_path else Path.cwd()).resolve()
     db = Path(os.environ.get("SLEEPLENS_BUDGET_DB", ".state/llm-usage.sqlite3"))
@@ -63,7 +66,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
     if root not in db.parents:
         raise ConfigError("额度账本必须位于项目目录内。")
     return Settings(api_key=key, model=model, timeout_seconds=timeout, base_url=base_url,
-                    budget_db=db, request_limit=limit, max_concurrent=concurrent, max_input_chars=chars)
+                    budget_db=db, request_limit=limit, daily_limit=daily, max_concurrent=concurrent, max_input_chars=chars)
 
 
 @dataclass(frozen=True)

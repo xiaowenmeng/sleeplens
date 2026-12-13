@@ -33,12 +33,34 @@ jobs:
                   wake = page.get_by_role("button", name="Yes, get this app back up!")
                   if wake.is_visible():
                       wake.click()
-                  if any(frame.locator('input[type="password"]').is_visible()
-                         for frame in page.frames if frame.url.startswith("https://sleeplensgroupd.streamlit.app/")):
+                  login = next((frame for frame in page.frames
+                                if frame.url.startswith("https://sleeplensgroupd.streamlit.app/")
+                                and frame.locator('input[type="password"]').is_visible()), None)
+                  if login:
+                      if login.get_by_text("AI answers may be unavailable.", exact=False).is_visible():
+                          raise SystemExit("Check the model configuration, quota and recent failures.")
                       print("SleepLens login is available.")
                       break
                   page.wait_for_timeout(3000)
               else:
                   raise SystemExit("SleepLens login did not appear.")
               browser.close()
+          PY
+      - name: Warn before GitHub pauses inactive public repositories
+        if: github.event_name == 'schedule'
+        run: |
+          python - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import urllib.request
+
+          now = dt.datetime.now(dt.timezone.utc)
+          with urllib.request.urlopen("https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"], timeout=15) as response:
+              pushed = dt.datetime.fromisoformat(json.load(response)["pushed_at"].replace("Z", "+00:00"))
+          days = (now - pushed).days
+          if days >= 50:
+              print(f"::warning::Last push was {days} days ago. Check scheduled workflow activity before day 60.")
+              if now.hour < 6 and days in (50, 57, 59):
+                  raise SystemExit("Schedule at risk of suspension. Review repository activity.")
           PY

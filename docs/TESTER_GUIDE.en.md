@@ -14,7 +14,7 @@ To change the profile, open the sidebar at the top left and pick one. It takes e
 
 Open **My records**. You can upload a file there as if you had exported it from a watch: download the made-up sample under **No file at hand?**, upload it, check the preview, and add the nights. CSV, TXT, JSON, Apple Health XML and ZIP files are accepted.
 
-Or choose **Fill in a night**, pick the date you woke up, and enter when you fell asleep and woke up. The rest is optional. Save, then ask: "I" and "my" now mean your entries. They are kept in your browser only, so another device won't show them.
+Or choose **Fill in a night**, pick the date you woke up, and enter when you fell asleep and woke up. The rest is optional. Save, then ask: "I" and "my" now mean your entries. In the shared app, download your nights as a CSV before refreshing, clearing the session or logging out. These actions end access to the current entries.
 
 Under **About you** you can add an age, weight and how often you exercise. Please use made-up values here too.
 

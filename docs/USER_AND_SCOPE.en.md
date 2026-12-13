@@ -90,7 +90,7 @@ If a user mentions self-harm, an overdose, trouble breathing, domestic violence,
 - Questions that need an AI answer are sent to a third-party model service.
 - Sharing mode saves only operating information, such as timing and usage, and not the conversation. **When run locally, conversations are saved in the `artifacts/` folder on that computer.**
 - P01–P05 are sample profiles that any visitor can select, not personal accounts.
-- Nights a user fills in are kept in that user's own browser, not saved on the server in sharing mode, and other visitors cannot see them. When the user asks a question, the records it needs, and any age, weight or activity filled in, are sent to the third-party model service. Uploaded files are read in memory and not saved. There are no user accounts; accounts and proper data protection are required before any real data is connected.
+- In sharing mode, entered nights stay in the current session. Download a CSV before refreshing, clearing the session or logging out. Local mode offers optional browser storage. When the user asks a question, the records it needs, and any age, weight or activity filled in, are sent to the third-party model service. Uploaded files are read in memory and not saved. There are no user accounts; accounts and proper data protection are required before any real data is connected.
 
 ## 6. What it says when it cannot answer
 

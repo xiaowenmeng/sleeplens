@@ -5,6 +5,7 @@ import io
 import json
 import hashlib
 import hmac
+import sqlite3
 from datetime import date, timedelta
 
 import pandas as pd
@@ -13,7 +14,8 @@ import streamlit as st
 
 from sleeplens import browser_store, coaching, display_data, own_records, records_page
 from sleeplens.analysis import berlin_today
-from sleeplens.config import ConfigError, load_share_settings
+from sleeplens.config import ConfigError, load_settings, load_share_settings
+from sleeplens.request_budget import RequestBudget
 from sleeplens.dashboard import DashboardSession, chart_rows, selection_days
 from sleeplens.knowledge import load_knowledge
 from sleeplens.presentation import usage_line
@@ -448,6 +450,41 @@ def _first_use_details(info, language):
             st.code(example["question"], language=None)
 
 
+def _model_status():
+    """Check local configuration and the ledger without spending model credits."""
+    try:
+        settings = load_settings()
+        if settings.has_api_key:
+            return RequestBudget.from_settings(settings).status(diagnostics=True)
+    except (ConfigError, sqlite3.Error, OSError):
+        pass
+    return None
+
+
+def _show_budget(status, zh):
+    if status is None:
+        st.warning("暂时无法确认 AI 服务可用，仍可查看记录。" if zh else
+                   "AI availability could not be verified. You can still view records.")
+        return
+    for key, label in (("remaining_today", "今日剩余调用次数" if zh else "Calls left today"),
+                       ("remaining_requests", "累计额度剩余次数" if zh else "Calls left overall")):
+        left = status.get(key)
+        if left is not None:
+            (st.warning if left == 0 else st.caption)(f"{label} · {left}")
+    if status.get("daily_limit"):
+        st.caption("每日额度在柏林时间午夜重置。一次提问可能调用多次模型。" if zh else
+                   "Daily quota resets at midnight in Berlin. One question can use several calls.")
+    if status["recent_failures"]:
+        st.warning("最近三次模型调用失败，请稍后再试。" if zh else "The last three model calls failed. Try again later.")
+
+
+def _end_session(*, logout):
+    keep = {} if logout else {k: st.session_state[k] for k in
+                              ("share_authenticated", "share_notice_accepted", "ui_language")}
+    st.session_state.clear()
+    st.session_state.update(keep)
+
+
 def main():
     st.set_page_config(page_title="SleepLens · Sleep companion", page_icon="🌙", layout="wide", initial_sidebar_state="collapsed")
     # Community Cloud injects the repository action even in minimal toolbar mode.
@@ -469,7 +506,11 @@ def main():
         digest = hashlib.sha256(sharing.password.encode()).hexdigest()
         if st.session_state.get("share_authenticated") != digest:
             st.title("SleepLens")
-            st.caption("Enter the access password you were given.")
+            status = _model_status()
+            if (not status or status["recent_failures"] or status.get("remaining_today") == 0
+                    or status.get("remaining_requests") == 0):
+                st.warning("AI answers may be unavailable. You can still view records.")
+            st.caption("Enter your access password. Sleep records stay in this session.")
             with st.form("share_login"):
                 password = st.text_input("Access password", type="password", key="share_access_input")
                 submitted = st.form_submit_button("Enter")
@@ -485,7 +526,7 @@ def main():
             st.title("SleepLens")
             st.markdown(
                 "**What you can do**\n\n"
-                "- Choose a sample profile (P01–P05), enter fictional nights by hand, or upload the sample file from My sleep records.\n"
+                "- Choose a sample profile (P01–P05), enter fictional nights by hand, or upload the sample file from My records.\n"
                 "- Ask in English or Chinese about one night, compare two weeks, or get suggestions based on up to 14 days of records.\n"
                 "- Try asking “Which night had the lowest deep sleep percentage?”\n"
                 "- When available, answers show response time, token use and estimated model cost in CNY."
@@ -493,8 +534,8 @@ def main():
             st.markdown("**Before you start**")
             st.info(
                 "- **Use fictional data only.** Never enter or upload real personal or health information. All sample profiles are synthetic.\n"
-                "- The app processes entries and uploads on the server. By default, this browser remembers saved nights and optional profile details. "
-                "On a shared device, turn off “Remember my records in this browser” under “Back up or delete”.\n"
+                "- The server processes entries and uploads for this session. This shared app does not save or restore records in your browser. "
+                "Download your nights as a CSV under My records before refreshing, clearing the session or logging out.\n"
                 "- A third-party AI service may receive your questions, conversation context, relevant sleep records and optional details such as age, weight and activity.\n"
                 "- SleepLens logs usage and diagnostic details, excluding message text and sleep records. "
                 f"When a new log is written, logs older than {sharing.log_days} day{'s' if sharing.log_days != 1 else ''} are removed.\n"
@@ -581,6 +622,15 @@ def _page(view, *, shared):
         st.caption(text["usage_hint"])
         if st.button(text["reset"], key="reset_chat", width="stretch"):
             view.reset_chat()
+        if shared:
+            zh = language == "中文"
+            _show_budget(_model_status(), zh)
+            st.caption("清空会话或退出会移除当前对话、记录和个人信息。需要备份请先下载 CSV。" if zh else
+                       "Clearing the session or logging out removes chats, records and profile details. Download your nights first if needed.")
+            st.button("清空会话" if zh else "Clear session", key="clear_session", width="stretch",
+                      on_click=_end_session, kwargs={"logout": False})
+            st.button("退出登录" if zh else "Log out", key="logout", width="stretch",
+                      on_click=_end_session, kwargs={"logout": True})
         with st.expander(text["library"]):
             st.caption(text["library_note"])
             try:
@@ -608,7 +658,7 @@ def _page(view, *, shared):
     page = st.segmented_control("View", ["chat", "records"], format_func=VIEWS[language].__getitem__, key="view_mode",
                                 on_change=_keep_view, label_visibility="collapsed") or "chat"
     st.session_state["last_view"] = page
-    if browser_store.sync(view.own, today=berlin_today(), keep=st.session_state.get("keep_in_browser", True)):
+    if not shared and browser_store.sync(view.own, today=berlin_today(), keep=st.session_state.get("keep_in_browser", True)):
         if view.own:
             if view.own.viewing:
                 view.switch_profile(view.own.viewing)  # Chosen before the refresh.

@@ -66,3 +66,46 @@ def test_settings_reject_negative_cap(monkeypatch, tmp_path):
 def test_budget_rejects_invalid_cap(tmp_path, limit):
     with pytest.raises(ValueError):
         RequestBudget(tmp_path / "usage.sqlite3", request_limit=limit)
+
+
+def test_daily_budget_resets_at_berlin_midnight_without_resetting_total(tmp_path, monkeypatch):
+    from datetime import datetime
+    path = tmp_path / "daily.sqlite3"
+    def clock(value):
+        monkeypatch.setattr("sleeplens.request_budget.time.time", lambda: datetime.fromisoformat(value).timestamp())
+    clock("2026-06-10T21:59:59+00:00")
+    budget = RequestBudget(path, request_limit=2, daily_limit=1)
+    budget.finish(budget.reserve(), "error")
+    with pytest.raises(BudgetError, match="Daily"):
+        RequestBudget(path, daily_limit=1).reserve()
+    clock("2026-06-10T22:00:00+00:00")
+    assert budget.status()["remaining_today"] == 1
+    budget.finish(budget.reserve(), "completed")
+    clock("2026-06-11T22:00:00+00:00")
+    with pytest.raises(BudgetError, match="Shared"):
+        budget.reserve()
+
+
+def test_busy_wait_retries_without_charging_extra(tmp_path, monkeypatch):
+    budget = RequestBudget(tmp_path / "busy.sqlite3", max_concurrent=1)
+    first = budget.reserve()
+    monkeypatch.setattr("sleeplens.request_budget.time.sleep", lambda _: budget.finish(first, "error"))
+    budget.finish(budget.reserve(wait_seconds=1), "error")
+    assert budget.status()["reserved_requests"] == 2
+    budget.finish(budget.reserve(), "error")
+    assert budget.status(diagnostics=True)["recent_failures"]
+    budget.finish(budget.reserve(), "completed")
+    assert not budget.status(diagnostics=True)["recent_failures"]
+
+
+def test_shared_daily_limit_respects_configured_total(monkeypatch, tmp_path):
+    monkeypatch.setenv("SLEEPLENS_SHARE_MODE", "1")
+    monkeypatch.setenv("SLEEPLENS_REQUEST_LIMIT", "300")
+    monkeypatch.delenv("SLEEPLENS_DAILY_REQUEST_LIMIT", raising=False)
+    cfg = load_settings(tmp_path / ".env")
+    assert (cfg.daily_limit, cfg.request_limit) == (200, 300)
+    monkeypatch.setenv("SLEEPLENS_DAILY_REQUEST_LIMIT", "0")
+    assert load_settings(tmp_path / ".env").daily_limit == 0
+    monkeypatch.setenv("SLEEPLENS_DAILY_REQUEST_LIMIT", "-1")
+    with pytest.raises(ConfigError):
+        load_settings(tmp_path / ".env")

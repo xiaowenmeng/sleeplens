@@ -30,7 +30,7 @@ class ModelNotConfigured(ModelError):
 class DeepSeekClient:
     def __init__(self, settings: Settings):
         self.settings = settings
-        self._budget = RequestBudget(settings.budget_db, request_limit=settings.request_limit, max_concurrent=settings.max_concurrent)
+        self._budget = RequestBudget.from_settings(settings)
         # No implicit retries: keep this first paid verification bounded.
         self.client = OpenAI(
             api_key=settings.api_key,
@@ -47,7 +47,7 @@ class DeepSeekClient:
             raise ModelError("对话内容超过服务输入上限，请清空历史后重试。")
         budget = getattr(self, "_budget", None)  # __new__ is used only by offline adapter fixtures.
         try:
-            reservation = budget.reserve() if budget else None
+            reservation = budget.reserve(wait_seconds=min(2, max(0, deadline-time.monotonic()))) if budget else None
         except BudgetError as exc:
             raise ModelError(str(exc)) from None
         remaining = deadline-time.monotonic()

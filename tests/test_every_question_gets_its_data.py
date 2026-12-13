@@ -72,6 +72,32 @@ def test_rank_stage_share_by_night(monkeypatch, question, expected):
     assert result["status"] == "answered" and "people in general" not in result["answer"]
 
 
+@pytest.mark.parametrize("question, expected", [
+    ("Which night had the lowest and highest deep sleep percentage?", ("lowest", "14.4%", "highest", "21.2%")),
+    ("哪天深睡占比最低和最高？", ("最低", "14.4%", "最高", "21.2%")),
+    ("Which night had the lowest deep sleep % and the highest REM %?", ("lowest deep sleep", "14.4%", "highest REM", "26.0%")),
+    ("Top 3 nights by deep sleep %", ("21.2%", "20.0%", "18.3%")),
+    ("Bottom 3 REM percentages", ("15.1%", "18.1%", "20.7%")),
+    ("深睡占比最低的三晚", ("14.4%", "15.4%", "17.7%")),
+    ("Which night had the lowest deep sleep ratio? Was that normal?", ("14.4%", "typical share")),
+])
+def test_compound_stage_answers_precede_the_table(question, expected):
+    result = ask(question)
+    lead = result["answer"].split("|")[0]
+    assert result["status"] == "answered"
+    for phrase in expected:
+        assert phrase in lead
+        lead = lead.split(phrase, 1)[1]
+
+
+def test_stage_ranking_includes_exact_ties_only():
+    from sleeplens.reply_policy import ranked_stage_facts
+    rows = [dict(stage="Deep sleep", waking_date=str(day), stage_minutes=60,
+                 sleep_minutes=total, percentage=15.0) for day, total in enumerate([399, 400, 400])]
+    _, selected = ranked_stage_facts(rows, [("deep", "lowest", 1)], "English")
+    assert selected == rows[1:]
+
+
 QUESTIONS = {
     "Switch to P03 for yesterday only, give duration and awakenings.": ("P03", "2026-11-26"),
     "How long did P02 sleep on November 24?": ("P02", "2026-11-24"), "P03昨晚几点睡着，醒了几次？": ("P03", "2026-11-26"),

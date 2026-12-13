@@ -374,19 +374,34 @@ def field_labels(fields, language):
     return [FIELD_LABELS[f][0 if language == "Chinese" else 1] for f in fields if f in FIELD_LABELS]
 
 
-_SHARE = r"占比|比例|百分比|[%％]|percent(?:age)?|proportion|fraction|share"
+_SHARE = r"占比|比例|百分比|[%％]|percent(?:age)?|proportion|fraction|share|\bratios?\b"
 _STAGE_RATIO = _SHARE + r"|分布|distribution|breakdown"
 
 
-def stage_rank(question):
-    """Return the requested nightly share extreme, without judging sleep quality."""
-    if not re.search(_SHARE, question, re.I):
-        return None
-    low = re.search(r"最低|最少|最差|\b(?:lowest|smallest|the least|worst|worse night)\b", question, re.I)
-    high = re.search(r"最高|最多|最好|\b(?:highest|largest|the most(?! recent)|best)\b", question, re.I)
-    if bool(low) == bool(high):
-        return None
-    return "lowest" if low else "highest"
+_RANK = re.compile(
+    r"(?P<low>最低|最少|最差|倒数|\b(?:bottom|lowest|smallest|the least|worst|worse night)\b)"
+    r"|最高|最多|最好|\b(?:top|highest|largest|the most(?! recent)|best)\b", re.I)
+
+
+def stage_rankings(question):
+    """Bind each requested direction to its stage, sharing omitted subjects."""
+    if not re.search(_SHARE, question, re.I) or not _RANK.search(question):
+        return ()
+    metrics = named_stage_metrics(question)
+    requests = []
+    for part in re.split(r"\band\b|以及|[和与、，,；;?？]", question, flags=re.I):
+        named = named_stage_metrics(part) or metrics
+        for match in _RANK.finditer(part):
+            direction = "lowest" if match["low"] else "highest"
+            count = re.match(r"\s*的?\s*前?\s*(\d{1,2}(?!\d)|[一二三四五六七八九十]|three\b)", part[match.end():], re.I)
+            n = 1
+            if count:
+                token = count[1].lower()
+                n = int(token) if token.isdecimal() else 3 if token == "three" else "一二三四五六七八九十".index(token) + 1
+            for metric in named:
+                if metric != "stages":
+                    requests.append((metric, direction, max(1, n)))
+    return tuple(dict.fromkeys(requests))
 
 
 def named_stage_metrics(text):
@@ -432,6 +447,9 @@ def stage_response_scope(question, plan):
         if not re.search(r"\w", clause):
             continue  # A closing quote after a question mark is not another request.
         named = named_stage_metrics(clause)
+        if requested and re.fullmatch(r"(?:(?:is|was) (?:it|that|this) (?:normal|typical|okay)|(?:这|那|这样)?正常吗)", clause, re.I):
+            judgment_requested = True
+            continue
         is_stage_part = named and re.search(_STAGE_RATIO + "|" + _JUDGES, clause, re.I)
         if not is_stage_part:
             independent.append(clause)
@@ -562,22 +580,39 @@ def stage_facts(values, language, *, as_of=None, subject=None):
     return "\n".join(lines)
 
 
-def ranked_stage_facts(values, rank, language):
-    """Compare unrounded fractions so equal displayed percentages needn't tie."""
+def ranked_stage_facts(values, requests, language):
+    """Return the requested ranks and the exact nights to assess, including cutoff ties."""
+    zh = language == "Chinese"
+    labels = {metric: cn if zh else en for metric, _, cn, en in STAGES}
+    lines, selected = [], []
+
     def share(row):
         return row["stage_minutes"] / row["sleep_minutes"]
 
-    extreme = (min if rank == "lowest" else max)(map(share, values))
-    winners = [row for row in values if share(row) == extreme]
-    first = winners[0]
-    dates = [row["waking_date"] for row in winners]
-    percent = f"{first['percentage']:.1f}%"
-    if language == "Chinese":
-        label = "最低" if rank == "lowest" else "最高"
-        return f"{first['stage']}占比{label}的是{'、'.join(dates)}（醒来日期），占比为{percent}。"
-    stage = "REM sleep" if first["stage"] == "REM" else first["stage"].lower()
-    nights = "the night ending" if len(dates) == 1 else "the nights ending"
-    return f"The {rank} {stage} percentage was {percent} on {nights} {', '.join(dates)}."
+    for metric, rank, count in requests:
+        stage = labels[metric]
+        rows = sorted((v for v in values if v["stage"] == stage), key=share, reverse=rank == "highest")
+        if not rows:
+            lines.append(f"没有可用的{stage}占比。" if zh else f"No usable {stage} percentages.")
+            continue
+        cutoff = share(rows[min(count, len(rows)) - 1])
+        winners = [row for i, row in enumerate(rows) if i < count or share(row) == cutoff]
+        selected.extend(row for row in winners if row not in selected)
+        entries = ("、" if zh else ", ").join(f"{v['waking_date']} ({v['percentage']:.1f}%)" for v in winners)
+        if zh:
+            label = "最低" if rank == "lowest" else "最高"
+            lines.append(f"{stage}占比{label}的夜晚（按醒来日期）为 {entries}。")
+        else:
+            name = "REM sleep" if stage == "REM" else stage.lower()
+            if len(winners) == 1:
+                winner = winners[0]
+                lines.append(f"The {rank} {name} percentage was {winner['percentage']:.1f}% on the night ending {winner['waking_date']}.")
+            else:
+                lines.append(f"The {rank} {name} percentages were on the nights ending {entries}.")
+        if len(rows) < max(2, count):
+            lines.append(f"只有{len(rows)}晚可供比较。" if zh else
+                         "Only one night had usable data." if len(rows) == 1 else f"Only {len(rows)} nights had usable data.")
+    return "\n\n".join(lines), selected
 
 
 def stage_display_values(values, question):

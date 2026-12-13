@@ -14,7 +14,7 @@ from sleeplens.reply_policy import (
     stage_values, unavailable_period_reply, field_labels,
     stage_response_scope, stage_limitation, comparison_available,
     stage_record_gap,
-    stage_display_values, stage_rank, ranked_stage_facts, STAGES, application_judgment,
+    stage_display_values, stage_rankings, ranked_stage_facts, STAGES, application_judgment,
 )
 
 
@@ -283,12 +283,13 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         focused = replace(plan, metrics=scope.metrics)
         issue = record_issue(latest, raw if lookups else None, focused, language)
         values, _, _ = stage_values(focused, latest, language)
-        rank = stage_rank(result["question"]) if scope.intent == "lookup" and len(set(v["stage"] for v in values)) == 1 else None
-        if not rank:
+        ranks = stage_rankings(result["question"])
+        lead = ""
+        if ranks and values and not issue:
+            lead, selected = ranked_stage_facts(values, ranks, language)
+        elif not ranks:
             values = stage_display_values(values, result["question"])
         facts = stage_facts(values, language, as_of=latest.get("as_of_date"), subject=plan.subject)
-        if rank and len(values) > 1 and not issue:
-            facts = ranked_stage_facts(values, rank, language) + "\n\n" + facts
         if issue:
             notice = issue[2]
             if issue[1] in {"no_records", "unavailable_record"}:
@@ -296,10 +297,11 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
             tail = notice
             category, reason = issue[:2]
         else:
-            assessed = stage_assessment(values, latest, plan, language) if scope.intent == "assessment" else None
-            if scope.intent == "assessment" and not assessed and set(scope.metrics) == {"light"}:
+            targets = selected if lead else values
+            assessed = stage_assessment(targets, latest, plan, language) if scope.intent == "assessment" else None
+            if scope.intent == "assessment" and not assessed and not ranks and set(scope.metrics) == {"light"}:
                 assessed = judgment.assess("light", latest, language, subject=plan.subject)
-            personal = own_night_comparison(values, latest, language, subject=plan.subject) if scope.intent == "assessment" and not assessed else None
+            personal = own_night_comparison(targets, latest, language, subject=plan.subject) if scope.intent == "assessment" and not assessed else None
             tail = ("" if scope.intent != "assessment" else
                     message("stage_limit", language) + ("" if zh else " ") + personal[0] if personal else
                     stage_limitation(language, can_compare=comparison_available(latest)))
@@ -319,7 +321,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
                      f"Only {len(counted)} of the {valid_nights} recorded nights include sleep stages; the rest aren't counted.")
         base = ((facts + (" " if not zh else "") + tail) if facts and tail and "|" not in facts else
                 "\n\n".join(part for part in (facts, tail) if part))
-        parts = [part for part in (base, result.get("independent_stage_answer")) if part]
+        parts = [part for part in (lead, base, result.get("independent_stage_answer")) if part]
         extra_metrics = tuple(m for m in requested_detail_metrics(result["question"]) if m in {"sleep_onset", "wake_time", "awakenings", "awake"})
         if extra_metrics:
             parts.append(render_facts(latest, replace(plan, metrics=extra_metrics), language))

@@ -98,6 +98,7 @@ def open_app(monkeypatch, tmp_path):
 
 
 def test_shared_login_and_notice(monkeypatch, tmp_path):
+    monkeypatch.setattr("sleeplens.browser_store.sync", lambda *args, **kwargs: pytest.fail("shared session used browser storage"))
     monkeypatch.setenv("SLEEPLENS_SHARE_MODE", "1")
     monkeypatch.setenv("SLEEPLENS_SHARE_PASSWORD", "test-access-only")
     monkeypatch.setenv("SLEEPLENS_SHARE_LOG_DAYS", "3")
@@ -107,10 +108,29 @@ def test_shared_login_and_notice(monkeypatch, tmp_path):
     app.button[0].click().run()
     assert app.title[0].value == "SleepLens" and app.button[0].disabled
     assert "fictional data only" in app.info[0].value
-    assert "Remember my records" in app.info[0].value and "3 days" in app.info[0].value
+    assert "does not save or restore" in app.info[0].value and "3 days" in app.info[0].value
     app.checkbox(key="share_consent").check().run()
     app.button[0].click().run()
     assert not app.exception and app.chat_input
+    app.session_state["own_records"].set_age(34)
+    app.session_state["import_found"] = ("test", "sample")
+    app.button(key="clear_session").click().run()
+    assert app.chat_input and not app.session_state["own_records"].about
+    assert "import_found" not in app.session_state
+    app.button(key="logout").click().run()
+    assert not app.exception and not app.chat_input and app.text_input(key="share_access_input").value == ""
+    assert "share_authenticated" not in app.session_state and "dashboard" not in app.session_state
+
+
+def test_disabling_browser_storage_syncs_on_the_same_run(monkeypatch, tmp_path):
+    writes = []
+    monkeypatch.setenv("SLEEPLENS_SHARE_MODE", "0")
+    monkeypatch.setattr("sleeplens.browser_store.sync", lambda own, today, keep: writes.append(keep))
+    app = open_app(monkeypatch, tmp_path)
+    app.session_state["view_mode"] = "records"
+    app.run()
+    app.toggle(key="keep_toggle").set_value(False).run()
+    assert not app.exception and writes[-1] is False
 
 
 def test_page_introduces_the_project_and_clicking_an_example_does_not_send(monkeypatch, tmp_path):

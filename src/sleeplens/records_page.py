@@ -18,8 +18,9 @@ TEXT = {
     "English": {
         "title": "My sleep records",
         "intro": "Upload a file from your watch or health app, or fill in your nights by hand. Then ask the assistant about them: it answers from whatever is saved on this page.",
-        "privacy": "The server processes uploads. Browser storage is optional under “Back up or delete”. The AI service may receive relevant records and profile details when you ask a question.",
-        "not_logged": "Usage logs exclude messages and sleep records.",
+        "privacy": "The server processes uploads. The AI service may receive relevant records and profile details when you ask a question.",
+        "storage": "Browser storage is optional under “Back up or delete”.",
+        "not_logged": "Shared sessions do not save records in the browser. Download a CSV before leaving if you want a copy of your nights.",
         "logged": "Sharing mode is off, so questions and the records used to answer them are also logged in the app's artifacts folder.",
         "preview": "Use fictional data only. Never enter or upload real personal or health information.",
         "form": "Add or change a night", "day": "Date you woke up",
@@ -51,8 +52,9 @@ TEXT = {
     "中文": {
         "title": "我的睡眠记录",
         "intro": "上传手表或健康 App 导出的文件，或者自己一晚一晚地填。存好后直接去问助手，它会按这里保存的记录来回答。",
-        "privacy": "上传的文件由服务器处理。你可以在“备份或删除”中设置是否让浏览器记住记录。提问时，相关睡眠记录和个人情况可能会发送给 AI 服务。",
-        "not_logged": "使用日志不包含对话原文和睡眠记录。",
+        "privacy": "上传的文件由服务器处理。提问时，相关睡眠记录和个人情况可能会发送给 AI 服务。",
+        "storage": "你可以在“备份或删除”中设置是否让浏览器记住记录。",
+        "not_logged": "共享模式不会在浏览器保存记录。如需保留睡眠记录，离开前请下载 CSV。",
         "logged": "当前没有开启分享模式，提问内容和用到的记录也会写入应用的 artifacts 文件夹。",
         "preview": "请只填写或上传虚构的数据，不要使用真实的个人信息或健康信息。",
         "form": "添加或修改一晚", "day": "醒来的日期",
@@ -284,11 +286,17 @@ def _upload(view, text, zh):
         _done(view, text["added"].format(count=len(chosen), span=span), day=own.dates[-1])
 
 
-def _backup(view, text, zh):
+def _change_storage():
+    # Streamlit invokes callbacks before the browser sync at the start of a rerun.
+    st.session_state["keep_in_browser"] = st.session_state["keep_toggle"]
+
+
+def _backup(view, text, zh, shared):
     own = view.own
     with st.expander(text["backup"]):
-        keep = st.toggle(text["keep"], value=st.session_state.get("keep_in_browser", True), help=text["keep_help"], key="keep_toggle")
-        st.session_state["keep_in_browser"] = keep  # Outlives the toggle when another page is open.
+        if not shared:
+            st.toggle(text["keep"], value=st.session_state.get("keep_in_browser", True),
+                      help=text["keep_help"], key="keep_toggle", on_change=_change_storage)
         if own:
             st.download_button(text["download"], own.to_csv().encode("utf-8-sig"), file_name="my-sleep-records.csv", mime="text/csv")
             st.caption(text["download_note"])
@@ -323,8 +331,9 @@ def render(view, language, *, shared=False):
     else:
         st.info(text["empty"])
     _about_form(view, text, zh)
-    _backup(view, text, zh)
-    st.caption(text["privacy"] + ("" if zh else " ") + text["not_logged" if shared else "logged"])
+    _backup(view, text, zh, shared)
+    notes = ["privacy", "not_logged"] if shared else ["privacy", "storage", "logged"]
+    st.caption(("" if zh else " ").join(text[key] for key in notes))
     with st.expander(text["samples"]):
         st.caption(text["sample_note"])
         profile = st.selectbox(text["sample"], PROFILE_IDS, key="sample_profile")
