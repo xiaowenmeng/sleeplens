@@ -97,6 +97,22 @@ def open_app(monkeypatch, tmp_path):
     return AppTest.from_file(str(ROOT / "app.py"), default_timeout=15).run()
 
 
+def test_shared_login_and_notice(monkeypatch, tmp_path):
+    monkeypatch.setenv("SLEEPLENS_SHARE_MODE", "1")
+    monkeypatch.setenv("SLEEPLENS_SHARE_PASSWORD", "test-access-only")
+    monkeypatch.setenv("SLEEPLENS_SHARE_LOG_DAYS", "3")
+    app = open_app(monkeypatch, tmp_path)
+    assert app.title[0].value == "SleepLens" and not app.chat_input
+    app.text_input(key="share_access_input").set_value("test-access-only")
+    app.button[0].click().run()
+    assert app.title[0].value == "SleepLens" and app.button[0].disabled
+    assert "fictional data only" in app.info[0].value
+    assert "Remember my records" in app.info[0].value and "3 days" in app.info[0].value
+    app.checkbox(key="share_consent").check().run()
+    app.button[0].click().run()
+    assert not app.exception and app.chat_input
+
+
 def test_page_introduces_the_project_and_clicking_an_example_does_not_send(monkeypatch, tmp_path):
     app = open_app(monkeypatch, tmp_path)
     assert not app.exception

@@ -468,7 +468,7 @@ def main():
     if sharing.enabled:
         digest = hashlib.sha256(sharing.password.encode()).hexdigest()
         if st.session_state.get("share_authenticated") != digest:
-            st.title("SleepLens · Preview")
+            st.title("SleepLens")
             st.caption("Enter the access password you were given.")
             with st.form("share_login"):
                 password = st.text_input("Access password", type="password", key="share_access_input")
@@ -482,22 +482,22 @@ def main():
             st.stop()
         st.session_state.pop("share_access_input", None)
         if not st.session_state.get("share_notice_accepted"):
-            st.title("SleepLens · Preview")
+            st.title("SleepLens")
             st.markdown(
                 "**What you can do**\n\n"
-                "- Look up a night, compare two weeks, or ask whether a number is typical.\n"
-                "- Get suggestions for sleeping better, based on up to 14 days of records. When recent nights are clearly later or shorter than usual, SleepLens offers some by itself.\n"
-                "- Try five sample profiles (P01 to P05), fill in your own nights, or upload a watch or health app export.\n"
-                "- Ask in English or Chinese. Each answer shows its time, token use and estimated cost."
+                "- Choose a sample profile (P01–P05), enter fictional nights by hand, or upload the sample file from My sleep records.\n"
+                "- Ask in English or Chinese about one night, compare two weeks, or get suggestions based on up to 14 days of records.\n"
+                "- Try asking “Which night had the lowest deep sleep percentage?”\n"
+                "- When available, answers show response time, token use and estimated model cost in CNY."
             )
             st.markdown("**Before you start**")
             st.info(
-                "- The sample sleep records are synthetic and don't belong to any real person.\n"
-                "- What you add under My records (nights you type in or upload, age, weight and activity) is kept in your browser, not saved on our server. "
-                "The parts needed for an answer are sent to the AI service below.\n"
-                "- Please use made-up scenarios only. Don't enter real health or personal details about yourself or anyone else.\n"
-                "- Your questions are sent to a third-party AI model service to generate answers.\n"
-                f"- The only thing we store is usage logs (such as timing, status and token use, never your messages), for {sharing.log_days} days.\n"
+                "- **Use fictional data only.** Never enter or upload real personal or health information. All sample profiles are synthetic.\n"
+                "- The app processes entries and uploads on the server. By default, this browser remembers saved nights and optional profile details. "
+                "On a shared device, turn off “Remember my records in this browser” under “Back up or delete”.\n"
+                "- A third-party AI service may receive your questions, conversation context, relevant sleep records and optional details such as age, weight and activity.\n"
+                "- SleepLens logs usage and diagnostic details, excluding message text and sleep records. "
+                f"When a new log is written, logs older than {sharing.log_days} day{'s' if sharing.log_days != 1 else ''} are removed.\n"
                 "- SleepLens gives general sleep information and suggestions. It doesn't diagnose, recommend medicines or replace a doctor, and it isn't an emergency service."
             )
             consent = st.checkbox("I understand", key="share_consent")
