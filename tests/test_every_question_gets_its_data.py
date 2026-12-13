@@ -48,6 +48,30 @@ def ask(question, messages=(), selection=WEEK):
     return ChatSession(Client()).ask(question, selected_query=selection)
 
 
+@pytest.mark.parametrize("question, expected", [
+    ("What is my worse night in terms of deep sleep %?”", "lowest"),
+    ("What was my worst night in terms of deep sleep percentage?", "lowest"),
+    ("哪晚深睡占比最低？", "最低"),
+    ("Which night had the highest deep sleep %?", "highest"),
+])
+def test_rank_stage_share_by_night(monkeypatch, question, expected):
+    from sleeplens.data import SleepDataset, SleepProfile, SleepRecord
+
+    pairs = [(70, 481), (92, 458), (82, 456), (72, 339), (71, 402), (70, 454), (87, 474)]
+    rows = tuple(SleepRecord("P01", date(2026, 12, day), total, True,
+                             deep_sleep_min=deep, light_sleep_min=total - deep - 90, rem_sleep_min=90)
+                 for day, (deep, total) in enumerate(pairs, 6))
+    dataset = SleepDataset("test", rows, (SleepProfile("P01", 30),))
+    monkeypatch.setattr("sleeplens.analysis.current_dataset", lambda: dataset)
+    monkeypatch.setattr("sleeplens.agent.berlin_today", lambda: date(2026, 12, 12))
+    monkeypatch.setattr("sleeplens.analysis.berlin_today", lambda: date(2026, 12, 12))
+    result = ask(question, selection=dict(WEEK, start_date="2026-12-06", end_date="2026-12-12"))
+    lead = result["answer"].splitlines()[0]
+    day, share = ("2026-12-09", "21.2%") if expected == "highest" else ("2026-12-06", "14.6%")
+    assert expected in lead and day in lead and share in lead
+    assert result["status"] == "answered" and "people in general" not in result["answer"]
+
+
 QUESTIONS = {
     "Switch to P03 for yesterday only, give duration and awakenings.": ("P03", "2026-11-26"),
     "How long did P02 sleep on November 24?": ("P02", "2026-11-24"), "P03昨晚几点睡着，醒了几次？": ("P03", "2026-11-26"),

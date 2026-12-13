@@ -14,7 +14,7 @@ from sleeplens.reply_policy import (
     stage_values, unavailable_period_reply, field_labels,
     stage_response_scope, stage_limitation, comparison_available,
     stage_record_gap,
-    stage_display_values, STAGES, application_judgment,
+    stage_display_values, stage_rank, ranked_stage_facts, STAGES, application_judgment,
 )
 
 
@@ -283,8 +283,12 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         focused = replace(plan, metrics=scope.metrics)
         issue = record_issue(latest, raw if lookups else None, focused, language)
         values, _, _ = stage_values(focused, latest, language)
-        values = stage_display_values(values, result["question"])
+        rank = stage_rank(result["question"]) if scope.intent == "lookup" and len(set(v["stage"] for v in values)) == 1 else None
+        if not rank:
+            values = stage_display_values(values, result["question"])
         facts = stage_facts(values, language, as_of=latest.get("as_of_date"), subject=plan.subject)
+        if rank and len(values) > 1 and not issue:
+            facts = ranked_stage_facts(values, rank, language) + "\n\n" + facts
         if issue:
             notice = issue[2]
             if issue[1] in {"no_records", "unavailable_record"}:

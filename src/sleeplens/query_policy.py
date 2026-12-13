@@ -12,7 +12,7 @@ from sleeplens.date_resolution import explicit_period
 from sleeplens.experience_context import feedback_fields
 from sleeplens.product_rules import asks_blank_or_zero
 from sleeplens.relevance import asks_cause
-from sleeplens.reply_policy import named_stage_metrics
+from sleeplens.reply_policy import named_stage_metrics, stage_rank
 from sleeplens.sleep_report import asks_report
 
 
@@ -324,7 +324,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
         detail_metrics = tuple(metric for metric in previous.get("metrics", ()) if metric in {
             "sleep_onset", "wake_time", "awakenings", "awake", "deep", "light", "rem", "stages"})
         topics.update(previous.get("topics", ()))
-    detail_lookup = bool(re.search(r"多少|多久|几点|几次|时长|分钟|占比|比例|分布|percentage|percent|proportion|distribution|\bmean\b|\baverage\b|how long|how much|\bshow\b", text))
+    detail_lookup = bool(re.search(r"多少|多久|几点|几次|时长|分钟|占比|比例|分布|[%％]|percentage|percent|proportion|distribution|\bmean\b|\baverage\b|how long|how much|\bshow\b", text))
     total_duration = bool(re.search(r"睡眠时长|(?<![深浅])睡了多久|(?<![深浅])睡多久|(?<!deep )(?<!light )(?<!rem )sleep duration|how much sleep|(?<!sleep )(?<!awake )(?<!average )\bduration\b", text))
     if detail_metrics and not total_duration:
         topics.discard("duration")
@@ -458,7 +458,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     # the week ending that night; a single night has no weekly comparison.
     night = period or ((selected_query or {}).get("start_date"), (selected_query or {}).get("end_date"))
     about_a_week = baseline_spans or comparison_request or two_weeks or (report and not re.search(r"[这那当]一?[晚天]|日报|\b(?:that|this|the|one) (?:night|day)\b|\bdaily\b", text)) or re.search(r"这周|本周|这一周|哪[天晚]|越来越|\b(?:this|the) week\b|\bwhich night\b|\b(?:worst|best|shortest|longest) night\b|\b(?:lately|recently)\b|\bgetting (?:better|worse)\b", text)
-    if about_a_week and task in {"records", "combined"} and not explicit and not knowledge_only and night[0] and night[0] == night[1]:
+    if (about_a_week or (detail_metrics and stage_rank(text))) and task in {"records", "combined"} and not explicit and not knowledge_only and night[0] and night[0] == night[1]:
         try:
             last = date.fromisoformat(night[0])
             if today and re.search(r"这周|本周|这一周|\bthis week\b", text) and 0 <= (today - last).days < 7:
