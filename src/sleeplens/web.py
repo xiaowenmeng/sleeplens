@@ -450,6 +450,16 @@ def _first_use_details(info, language):
 
 def main():
     st.set_page_config(page_title="SleepLens · Sleep companion", page_icon="🌙", layout="wide", initial_sidebar_state="collapsed")
+    # Community Cloud injects the repository action even in minimal toolbar mode.
+    # Apply this before the preview screens can stop the script.
+    st.html("""
+        <style>
+        [data-testid="stToolbarActions"],
+        [data-testid="stHeader"] a[href^="https://github.com/"] {
+            display: none !important;
+        }
+        </style>
+    """)
     try:
         sharing = load_share_settings()
     except ConfigError as exc:

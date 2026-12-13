@@ -374,6 +374,21 @@ def field_labels(fields, language):
     return [FIELD_LABELS[f][0 if language == "Chinese" else 1] for f in fields if f in FIELD_LABELS]
 
 
+_SHARE = r"占比|比例|百分比|[%％]|percent(?:age)?|proportion|fraction|share"
+_STAGE_RATIO = _SHARE + r"|分布|distribution|breakdown"
+
+
+def stage_rank(question):
+    """Return the requested nightly share extreme, without judging sleep quality."""
+    if not re.search(_SHARE, question, re.I):
+        return None
+    low = re.search(r"最低|最少|最差|\b(?:lowest|smallest|the least|worst|worse night)\b", question, re.I)
+    high = re.search(r"最高|最多|最好|\b(?:highest|largest|the most(?! recent)|best)\b", question, re.I)
+    if bool(low) == bool(high):
+        return None
+    return "lowest" if low else "highest"
+
+
 def named_stage_metrics(text):
     """User-named stages, including hyphenated English; never model defaults."""
     all_stages = re.search(r"(?:完整|全部|所有).{0,10}(?:阶段|分期)|(?:full|complete|all).{0,20}(?:stage|distribution|breakdown)", text, re.I)
@@ -382,7 +397,7 @@ def named_stage_metrics(text):
     if all_stages or (generic_stages and not specific):
         return ("stages",)
     result = []
-    ratio = re.search(r"占比|比例|百分比|percentage|percent|proportion|fraction|share", text, re.I)
+    ratio = re.search(_SHARE, text, re.I)
     for metric, pattern in (("deep", r"深睡|\bdeep[- ]sleep\b"), ("light", r"浅睡|\blight[- ]sleep\b"),
                             ("rem", r"(?<![a-z])rem(?![a-z])|快速眼动")):
         if re.search(pattern, text, re.I) or (ratio and re.search(r"(?<![a-z])" + metric + r"(?![a-z])", text, re.I)):
@@ -407,16 +422,17 @@ def stage_response_scope(question, plan):
     if plan.task not in {"records", "combined"} or plan.knowledge_only or plan.wants_improvement:
         return None
     metrics = named_stage_metrics(question)
-    ratio = re.search(r"占比|比例|百分比|分布|percentage|percent|proportion|fraction|share|distribution|breakdown", question, re.I)
+    ratio = re.search(_STAGE_RATIO, question, re.I)
     assessment = re.search(_JUDGES, question, re.I)
     if not metrics or not (ratio or assessment):
         return None
     independent, requested = [], []
     judgment_requested = False
     for clause in _clauses(question):
+        if not re.search(r"\w", clause):
+            continue  # A closing quote after a question mark is not another request.
         named = named_stage_metrics(clause)
-        is_stage_part = named and re.search(
-            r"占比|比例|百分比|分布|percentage|percent|proportion|fraction|share|distribution|breakdown|" + _JUDGES, clause, re.I)
+        is_stage_part = named and re.search(_STAGE_RATIO + "|" + _JUDGES, clause, re.I)
         if not is_stage_part:
             independent.append(clause)
         else:
@@ -544,6 +560,24 @@ def stage_facts(values, language, *, as_of=None, subject=None):
              ["| Waking date | Stage | Stage minutes | Total sleep minutes | Percentage |", "| --- | --- | --- | --- | --- |"])
     lines.extend(f"| {v['waking_date']} | {v['stage']} | {v['stage_minutes']:g} | {v['sleep_minutes']:g} | {v['percentage']:.1f}% |" for v in values)
     return "\n".join(lines)
+
+
+def ranked_stage_facts(values, rank, language):
+    """Compare unrounded fractions so equal displayed percentages needn't tie."""
+    def share(row):
+        return row["stage_minutes"] / row["sleep_minutes"]
+
+    extreme = (min if rank == "lowest" else max)(map(share, values))
+    winners = [row for row in values if share(row) == extreme]
+    first = winners[0]
+    dates = [row["waking_date"] for row in winners]
+    percent = f"{first['percentage']:.1f}%"
+    if language == "Chinese":
+        label = "最低" if rank == "lowest" else "最高"
+        return f"{first['stage']}占比{label}的是{'、'.join(dates)}（醒来日期），占比为{percent}。"
+    stage = "REM sleep" if first["stage"] == "REM" else first["stage"].lower()
+    nights = "the night ending" if len(dates) == 1 else "the nights ending"
+    return f"The {rank} {stage} percentage was {percent} on {nights} {', '.join(dates)}."
 
 
 def stage_display_values(values, question):
