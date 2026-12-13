@@ -50,9 +50,10 @@ def load_settings(env_path: Path | None = None) -> Settings:
     if not 5 <= timeout <= 30:
         raise ConfigError("DEEPSEEK_TIMEOUT_SECONDS 必须在5–30之间。")
     try:
-        limit = int(os.environ.get("SLEEPLENS_REQUEST_LIMIT", "200"))
         shared = os.environ.get("SLEEPLENS_SHARE_MODE", "0").lower() in {"1", "true"}
-        daily = int(os.environ.get("SLEEPLENS_DAILY_REQUEST_LIMIT", "200" if shared else "0"))
+        daily = int(os.environ.get("SLEEPLENS_DAILY_REQUEST_LIMIT", "500" if shared else "0"))
+        # A default lifetime ceiling would silently exhaust the next day's allowance.
+        limit = int(os.environ.get("SLEEPLENS_REQUEST_LIMIT", "0" if shared and daily else "200"))
         concurrent = int(os.environ.get("SLEEPLENS_MAX_CONCURRENT", "2"))
         chars = int(os.environ.get("SLEEPLENS_MAX_INPUT_CHARS", "120000"))
     except ValueError:

@@ -103,9 +103,28 @@ def test_shared_daily_limit_respects_configured_total(monkeypatch, tmp_path):
     monkeypatch.setenv("SLEEPLENS_REQUEST_LIMIT", "300")
     monkeypatch.delenv("SLEEPLENS_DAILY_REQUEST_LIMIT", raising=False)
     cfg = load_settings(tmp_path / ".env")
-    assert (cfg.daily_limit, cfg.request_limit) == (200, 300)
+    assert (cfg.daily_limit, cfg.request_limit) == (500, 300)
     monkeypatch.setenv("SLEEPLENS_DAILY_REQUEST_LIMIT", "0")
     assert load_settings(tmp_path / ".env").daily_limit == 0
     monkeypatch.setenv("SLEEPLENS_DAILY_REQUEST_LIMIT", "-1")
     with pytest.raises(ConfigError):
         load_settings(tmp_path / ".env")
+
+
+def test_shared_allows_500_calls_before_the_daily_cutoff(monkeypatch, tmp_path):
+    import time
+    monkeypatch.setenv("SLEEPLENS_SHARE_MODE", "1")
+    for key in ("SLEEPLENS_REQUEST_LIMIT", "SLEEPLENS_DAILY_REQUEST_LIMIT", "SLEEPLENS_BUDGET_DB"):
+        monkeypatch.delenv(key, raising=False)
+    budget = RequestBudget.from_settings(load_settings(tmp_path / ".env"))
+    now = time.time()
+    monkeypatch.setattr("sleeplens.request_budget.time.time", lambda: now)
+    with sqlite3.connect(budget.path) as db:
+        db.executemany("INSERT INTO requests VALUES (?, ?, ?, 0, 'completed')",
+                       [(str(i), now, now) for i in range(499)])
+    budget.finish(budget.reserve(), "completed")
+    with pytest.raises(BudgetError, match="Daily"):
+        budget.reserve()
+    now += 26 * 3600
+    assert budget.status()["remaining_today"] == 500
+    assert budget.finish(budget.reserve(), "completed")

@@ -466,11 +466,12 @@ def _show_budget(status, zh):
         st.warning("暂时无法确认 AI 服务可用，仍可查看记录。" if zh else
                    "AI availability could not be verified. You can still view records.")
         return
-    for key, label in (("remaining_today", "今日剩余调用次数" if zh else "Calls left today"),
+    for key, label in (("remaining_today", "今日剩余调用次数 / 日限额" if zh else "Calls left today / daily limit"),
                        ("remaining_requests", "累计额度剩余次数" if zh else "Calls left overall")):
         left = status.get(key)
         if left is not None:
-            (st.warning if left == 0 else st.caption)(f"{label} · {left}")
+            display = f"{left} / {status['daily_limit']}" if key == "remaining_today" else str(left)
+            (st.warning if left == 0 else st.caption)(f"{label} · {display}")
     if status.get("daily_limit"):
         st.caption("每日额度在柏林时间午夜重置。一次提问可能调用多次模型。" if zh else
                    "Daily quota resets at midnight in Berlin. One question can use several calls.")
@@ -510,7 +511,7 @@ def main():
             if (not status or status["recent_failures"] or status.get("remaining_today") == 0
                     or status.get("remaining_requests") == 0):
                 st.warning("AI answers may be unavailable. You can still view records.")
-            st.caption("Enter your access password. Sleep records stay in this session.")
+            st.caption("Enter your access password. Use fictional sleep data only.")
             with st.form("share_login"):
                 password = st.text_input("Access password", type="password", key="share_access_input")
                 submitted = st.form_submit_button("Enter")

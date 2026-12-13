@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall
 
-from sleeplens import about_you, display_data, limits, own_records, sensitive
+from sleeplens import about_you, display_data, limits, own_records, record_insights, sensitive
 from sleeplens.analysis import SUPPORTED_NIGHTS, berlin_today, stage_nights
 from sleeplens.application_dialogue import application_reply, product_field_reply, identity_reply
 from sleeplens.conclusion_check import conclusion_problem
@@ -365,9 +365,14 @@ class ChatSession:
         if self.knowledge is None:
             return self._local_reply(original_question, policy_message("knowledge_read_failure", self._language),
                                      "tool_failure", "knowledge_read_failure", selected_query=selected_query)
+        goal = None
+        if not request_policy.categories and not self.careful and isinstance(question, str) and len(question) <= 4000:
+            goal = record_insights.goal_for(question)
+            if goal and goal.operation in {"schedule", "actions", "fatigue", "priority"} and not self.coach.supports_actions(question):
+                goal = None
         if request_policy.categories:
             question = request_policy.remaining
-        elif not self.careful and (advice := self.coach.reply(question, self._language, self._turn_number, today=berlin_today())):
+        elif not goal and not self.careful and (advice := self.coach.reply(question, self._language, self._turn_number, today=berlin_today())):
             local = self._local_reply(original_question, advice.text, "coaching", advice.stage, selected_query=selected_query)
             local["citation_check"] = self.knowledge.check_citations(advice.text)
             local["choices"] = list(advice.choices)
@@ -462,7 +467,7 @@ class ChatSession:
             # and never attach historical records to a failed/new-scope lookup.
             if result.get("query_plan"):
                 recover_lookup()
-                scope = stage_response_scope(question, plan)
+                scope = None if result.get("insight") else stage_response_scope(question, plan)
                 if scope and scope.independent_question:
                     independent_plan = plan_query(scope.independent_question, today=berlin_today(), selected_query=selected_query)
                     part = supported_answer_blocks(result.get("candidate_answer") or result["answer"],
@@ -509,7 +514,7 @@ class ChatSession:
             if (result.get("query_plan") and (plan.metrics or plan.report) and result["answer_validation"]["status"] not in limits.LIMIT_STATUSES
                     and (details := about_you.reply(question, self._language))):
                 result["answer"] += "\n\n" + details
-            if result.get("query_plan") and (other := limits.unrecorded(question)) and not plan.unavailable_measurement and (
+            if not result.get("insight") and result.get("query_plan") and (other := limits.unrecorded(question)) and not plan.unavailable_measurement and (
                     plan.task in {"records", "combined"} and result["answer_validation"]["status"] != "not_in_records"):
                 result["answer"] += "\n\n" + limits.unrecorded_reply(other, self._language, alone=False)
             if result.get("query_plan") and (result.get("recovered_error") or result["error"]) and result["answer_validation"]["status"] != "glossary":
@@ -658,6 +663,22 @@ class ChatSession:
         if record_output and target_profile and target_profile != record_output["profile_id"] and not recalled:
             plan = plan_query(question, today=berlin_today(), selected_query=selected_query)
             record_output = None
+        if (plan.application_dialogue or plan.special_population or plan.population_scope != "adult" or
+                plan.knowledge_only or plan.task in {"definition", "sources", "capability"} or
+                len(set(re.findall(r"\bp0[1-5]\b", question.lower()))) > 1):
+            goal = None
+        if goal:
+            period = plan.period
+            planning = goal.operation in {"actions", "schedule"}
+            if planning and (goal.tonight or goal.days) and period and period[0] > berlin_today().isoformat():
+                period = None
+            if not period and selected_query:
+                period = (selected_query["start_date"], selected_query["end_date"])
+                if period[0] == period[1] and goal.operation in {"outlier", "association", "priority"}:
+                    period = ((parse_iso_date(period[1]) - timedelta(days=6)).isoformat(), period[1])
+            metrics = tuple("mean" if m == "duration" else m.removesuffix("_share") for m in goal.measures)
+            plan = replace(plan, task="combined" if planning or goal.operation in {"priority", "fatigue"} else "records",
+                           period=period, metrics=metrics, compare_previous=False, wants_improvement=planning)
         if record_output and plan.period and (record_output["period"]["start_date"], record_output["period"]["end_date"]) != plan.period:
             record_output = None
         if plan.task in {"records", "combined"}:
@@ -840,6 +861,41 @@ class ChatSession:
             result["citation_check"] = self.knowledge.check_citations(text, available_ids=available_ids)
             current.append({"role": "assistant", "content": text})
             return accept(text)
+        if goal:
+            recover_lookup()
+            source = scoped_record(record_output, plan, selected_query or {})
+            rows = [r for r in source["daily_records"]["current"] or [] if r.get("sleep_valid") and r.get("sleep_min")] if source else []
+            zh = self._language == "Chinese"
+            op = goal.operation
+            detail = {}
+            text = None
+            if rows and op == "association":
+                text, detail = record_insights.association(rows, goal.measures, zh)
+            elif rows and op == "outlier":
+                text, detail = record_insights.unusual(rows, goal.measures, zh)
+            elif op == "fatigue":
+                text, detail = record_insights.fatigue(rows, goal.hours, zh)
+            elif op in {"priority", "schedule", "actions"}:
+                focus, text = record_insights.priority(rows, (source or {}).get("profile_age"), zh)
+                detail = {"focus": focus, "valid_nights": len(rows)}
+                if op != "priority":
+                    history = [e.question for e in self._conversation.entries if not e.private and not e.stale
+                               and not plan.subject
+                               and (not e.record or e.record.get("profile_id") == target_profile)
+                               and not re.search(r"\bp0[1-5]\b", e.question, re.I)]
+                    advice, keys = self.coach.structured(goal, question, history, rows, focus, self._language, self._turn_number)
+                    detail.update(days=goal.days, actions=keys)
+                    if not keys or any(text and text.split("[")[0].strip() in entry.answer
+                                       for entry in self._conversation.entries[-3:] if not entry.stale):
+                        text = ""  # Avoid repeating a just-explained observation before every action.
+                    text = "\n\n".join(filter(None, (text, advice)))
+            if text:
+                result["insight"] = {"operation": op, **detail}
+                result["application_citations"] = list(dict.fromkeys(re.findall(r"\[(H\d+:\w+)\]", text)))
+                result["answer_validation"].update(status="record_insight", fallback=op)
+                result["reply_policy"] = policy_trace("record_answer" if rows else "coaching", op)
+                current.append({"role": "assistant", "content": text})
+                return accept(text)
         if plan.report and only_report(question):
             if history_record is None:
                 query = settle_lookup({}, plan, selected_query or {}, question)

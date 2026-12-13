@@ -300,7 +300,7 @@ def plan_query(question, *, previous=None, today=None, selected_query=None):
     source = bool(re.search(r"根据什么|来源|出处|source|reference", text))
     # "Did P02 sleep better than P01?" and "why can't I sleep better?" ask about nights, not what to do.
     about_nights = re.search(r"^\W*(?:so |and |but )?(?:did|does|do|is|are|am|was|were|has|have|why|how did|which|who)\b|\bthan\b|\b(?:know|tell|see) (?:if|whether|that|when)\b", text)
-    advice = bool(re.search(r"先改|该改|该注意|\bfocus on\b|\bwhat (?:should|can|could) (?:i|p0[1-5]) (?:do|change|try|work on|fix)\b|建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|improve|plan", text) or (not about_nights and re.search(r"sleep better", text)) or _HOW_TO.search(text))
+    advice = bool(re.search(r"先改|该改|该注意|\bfocus on\b|\bwhat (?:should|can|could) (?:i|p0[1-5]) (?:do|change|try|work on|fix)\b|建议|改善|改进|怎么办|怎么.*睡|如何.*睡|计划|advice|recommend|improve|plan|\b(?:suggestions?|tips?|strategies)\b", text) or (not about_nights and re.search(r"sleep better", text)) or _HOW_TO.search(text))
     concept = bool(re.search(r"是什么(?!时候)|什么是|什么意思|什么区别|区别是什么|有何区别|what (?:is|are)|what does.*mean|difference between", text))
     detail_metrics = requested_detail_metrics(text) if not definition else ()
     for metric in set(detail_metrics) & {"deep", "light", "rem", "stages"}:

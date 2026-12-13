@@ -755,6 +755,8 @@ def public_calculations(result):
                 visible[key] = {name: value for name, value in out[key].items() if name in allowed and (
                     value is None or type(value) in {int, float} or (name in {"mean_sleep_onset", "mean_wake_time"} and isinstance(value, str) and re.fullmatch(r"\d{2}:\d{2}", value)))}
         details.append(visible)
+    if result.get("insight"):
+        details.append({"insight": result["insight"]})
     if result.get("calculations"):
         details.append({"stage_percentages": result["calculations"]})
     if result.get("own_night_comparison"):

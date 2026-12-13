@@ -257,7 +257,7 @@ def add_verified_fallback(result, plan, *, health_available, history_record=None
         else:
             availability["state"] = "available"
     result["record_availability"] = availability
-    if result["answer_validation"].get("status") in limits.LIMIT_STATUSES:
+    if result.get("insight") or result["answer_validation"].get("status") in limits.LIMIT_STATUSES:
         return
     issue = record_issue(latest, raw if lookups else None, plan, language)
     if result.get("error"):

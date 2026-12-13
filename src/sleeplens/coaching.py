@@ -415,6 +415,11 @@ class Coach:
 
     def reply(self, question, language, turn, *, today):
         zh, said = language == ZH, question.strip()
+        if self._suggested and re.fullmatch(
+                r"(?:i (?:also )?(?:(?:don['’]t|do not|never) drink (?:coffee|tea|caffeine)(?: or tea)?|"
+                r"(?:already )?(?:exercise|work out) regularly)|我(?:也)?(?:不喝(?:咖啡|茶|咖啡和茶)|经常运动|规律运动))[.!。！]?", said, re.I):
+            return Advice("我会在这次对话的后续建议里考虑这一点。" if zh else
+                          "I’ll take that into account for the rest of this conversation.", "preference")
         if self._offered and not self.finding.tips and (said in GOT_IT or (turn == 1 and (_PLAIN_YES.fullmatch(said) or _PLAIN_NO.fullmatch(said)))):
             self.settled = True
             return Advice("好。看医生时可以带上这些记录，需要的话我可以帮你整理。" if zh else "Okay. The records can be useful to bring along, and I can look any of them up for you.", "declined")
@@ -479,6 +484,82 @@ class Coach:
             ask = self._speak(pattern.ask[0 if zh else 1], zh)
             return Advice(advice.text.rsplit("\n\n", 1)[0] + "\n\n" + (f"{ask}告诉我，我可以说得更有针对性。" if zh else f"{ask} Tell me and I can be more specific."), "suggested", self._labels(zh)[:-1])
         return None
+
+    def supports_actions(self, question):
+        return not _NOT_HERE.search(question)
+
+    def structured(self, goal, question, history, rows, focus, language, turn):
+        """Choose sourced actions from the same catalogue as conversational coaching."""
+        zh = language == ZH
+        self._about(question.lower())
+        if self._times and not self._times.tips:
+            return self._very_little(zh), []
+        if len(rows) >= 3 and median(r["sleep_min"] for r in rows[-3:]) < 240:
+            return ("最近几晚睡得很少，请尽快咨询医生。[H4:WhenToSeekHelp]" if zh else
+                    "Your recent nights show very little sleep. Please speak with a clinician promptly. [H4:WhenToSeekHelp]"), []
+        context = "\n".join([*history, question]).lower()
+        options = []
+        reasons = []
+        for pattern, actions, cn, en in (
+            (r"难入睡|入睡困难|睡不着|trouble (?:falling|getting)|can't (?:fall|get) asleep|hard to fall asleep",
+             ["wind_down", "get_up"], "入睡困难", "difficulty falling asleep"),
+            (r"焦虑|担心|脑子停|racing thoughts|mind rac|stress|worr(?:y|ies)",
+             ["todo", "wind_down"], "睡前思绪多", "a busy mind"),
+            (r"夜里醒|半夜醒|wake up (?:often|at night)|keep waking",
+             ["get_up", "wake_time"], "夜醒", "waking during the night"),
+            (r"刷手机|scroll|phone in bed", ["phone"], "睡前看手机", "using a phone in bed"),
+        ):
+            if re.search(pattern, context):
+                reasons.append(cn if zh else en)
+                options.extend(actions)
+        priorities = {"short": ["protect", "stop_time"], "broken": ["get_up", "wind_down"],
+                      "timing": ["wake_time", "stop_time"], "steady": ["wind_down", "phone"]}
+        options.extend(priorities[focus])
+        options.extend(["wind_down", "phone", "todo", "wake_time", "daylight", "shower", "stop_time",
+                        "get_up", "protect", "move", "nap"])
+        exclude = {"daylight", "move", "nap", "wake_time"} if goal.tonight else set()
+        if re.search(r"不看手机|不用手机|no screens|don't use (?:my )?phone|avoid screens", context):
+            exclude.add("phone")
+        if re.search(r"经常运动|规律运动|exercise regularly|already exercise|work out regularly", context) or (
+                not self._name and own_records.about_visitor().get("activity") in {"3-4", "5+"}):
+            exclude.add("move")
+            reasons.append("已有运动习惯" if zh else "regular exercise")
+        if re.search(r"不喝|不碰咖啡因|no caffeine|don['’]t drink|do not drink|avoid caffeine|never drink", context):
+            reasons.append("饮品偏好" if zh else "your drink preferences")
+        elif re.search(r"下午喝咖啡|睡前喝咖啡|coffee (?:late|after|in the evening)|evening coffee", context) and not goal.tonight:
+            options.insert(0, "coffee")
+        available = [key for key in dict.fromkeys(options) if key not in exclude]
+        wake = [r["wake_time"][11:16] for r in rows if r.get("wake_time")]
+        usual = sorted(wake)[len(wake)//2] if wake else None
+        lines = []
+        if reasons:
+            lines.append(("结合你提到的" + "、".join(reasons) + "，可以这样安排。" if zh else
+                          "I’ve taken into account " + ", ".join(reasons) + "."))
+        if goal.tonight and not goal.days:
+            lines.append("今晚可以这样做。" if zh else "Here’s what you can try tonight.")
+        if goal.days:
+            lines.append((f"接下来的{goal.days}天，保留前一天可行的做法，早上记下精神状态。[H9:Diary]" if zh else
+                          f"For the next {goal.days} days, keep what works and note morning energy each day. [H9:Diary]"))
+        chosen = []
+        for index in range(goal.days or min(goal.count, len(available))):
+            if goal.days > 1 and index == goal.days - 1:
+                action = ("对照睡眠日记，比较开始和现在的精神状态，选一个最容易坚持的习惯。[H9:Diary]" if zh else
+                          "Compare your first and latest morning energy notes. Keep the habit you found most sustainable. [H9:Diary]")
+            elif index >= len(available) or goal.days >= 5 and index == goal.days // 2:
+                action = ("看一下日记，重复前几晚最容易做到的一步，记下夜醒情况。[H9:Diary]" if zh else
+                          "Review your diary, repeat the easiest step so far and record any awakenings. [H9:Diary]")
+            else:
+                key = available[len(chosen)]
+                chosen.append(key)
+                when = (f"（约{usual}）" if zh else f" (around {usual})") if usual else ""
+                action = SUGGESTIONS[key][0 if zh else 1].format(usual_wake=when, asleep_by="", coffee="")
+            label = (f"第{index+1}天" if zh else f"Day {index+1}") if goal.days else f"{index+1}."
+            lines.append(f"{label} {action}")
+        if goal.count > len(available):
+            lines.append("目前只有这些适合的不同做法。" if zh else "These are the distinct options I can support for this situation.")
+        self._given, self._queue, self._suggested, self._asked = chosen, available[len(chosen):], turn, None
+        self._remember(chosen)
+        return "\n\n".join(lines), chosen
 
     def _start(self):
         name = self._name
