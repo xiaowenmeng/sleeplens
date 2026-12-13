@@ -17,6 +17,7 @@ METRICS = ("mean", "coverage", "comparison", "extrema", "shortest", "longest", "
            "sleep_onset", "wake_time", "awakenings", "awake", "deep", "light", "rem", "stages")
 INTENTS = ("lookup", "nightly", "comparison", "interpretation", "explanation", "advice", "followup", "clarification")
 FORMATS = ("short", "table", "summary_with_nights", "comparison", "explanation", "advice")
+REVIEW_OPERATIONS = ("patterns", "outlier", "priority", "first_action")
 PLAN_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -24,8 +25,47 @@ PLAN_SCHEMA = {
         "metrics": {"type": "array", "items": {"type": "string", "enum": list(METRICS)}, "maxItems": len(METRICS)},
         "evidence": {"type": "array", "items": {"type": "string", "enum": ["records", "knowledge"]}, "maxItems": 2},
         "answer_format": {"type": "string", "enum": list(FORMATS)},
+        "operations": {"type": "array", "items": {"type": "string", "enum": list(REVIEW_OPERATIONS)},
+                       "maxItems": len(REVIEW_OPERATIONS), "minItems": 1,
+                       "description": "Optional for a broad personal sleep review. Include every requested part: "
+                       "patterns across nights, outlier, priority to investigate, first_action to try. "
+                       "Do not use for a named metric lookup, a multi-day plan or a general health question."},
     }, "required": ["intent", "metrics", "evidence", "answer_format"],
 }
+
+
+def review_operations(question, goal=None):
+    """Collect independent outputs, including when the subject is shared between clauses."""
+    text = question.lower()
+    if goal and goal.operation not in {"priority", "outlier", "association", "actions", "schedule"}:
+        return ()
+    if not re.search(r"sleep|nights?|records?|my data|bedtime|睡|作息|夜间|记录|每晚|哪晚", text):
+        return ()
+    if re.search(r"in general|generally|一般人|通用|正常人|成人通常|compare.*week|相比|上周对比", text):
+        return ()
+    if not goal and requested_detail_metrics(text):
+        return ()  # Preserve specific requests for their metric-specific engines.
+    patterns = re.search(r"\b(?:patterns?|recurring|tendencies|consistent themes?|trends?|breakdown|recurs?|repeats?)\b|"
+                         r"规律|模式|共同点|反复出现|经常出现|变化趋势", text)
+    if goal and goal.operation in {"actions", "schedule"}:
+        return ("patterns", "priority", goal.operation) if patterns else ()
+    first = re.search(r"\b(?:first|prioriti[sz]\w*|start with|begin with|one thing|first step)\b|先|优先|第一步|一件事", text)
+    change = re.search(r"\b(?:change|improve|adjust|fix|try|work on|should i do|start|tweak|action|prioriti[sz]e|"
+                       r"steps?|recommend\w*|suggest\w*|advice)\b|改进|改善|先改|该改|要改|调整|先做|建议|行动|尝试|入手", text)
+    action = change and (first or patterns or (goal and goal.operation == "outlier")) and not re.search(
+        r"no (?:advice|tips|suggestions)|without (?:advice|tips)|不要建议|不用建议|只分析", text)
+    if not patterns and not action:
+        return ()
+    tasks = []
+    if patterns:
+        tasks.append("patterns")
+    if goal and goal.operation in {"outlier", "association"}:
+        tasks.append(goal.operation)
+    if action or (goal and goal.operation == "priority"):
+        tasks.append("priority")
+    if action:
+        tasks.append("first_action")
+    return tuple(tasks)
 
 
 def answer_goal(plan, intent, records):
@@ -220,8 +260,14 @@ def unpack_arguments(arguments):
         raise ValueError("Tool arguments must be an object")
     proposed = args.pop("response_plan", None)
     if proposed is not None:
-        if not isinstance(proposed, dict) or set(proposed) != set(PLAN_SCHEMA["required"]):
-            raise ValueError("Response plan requires exactly four fields")
+        if (not isinstance(proposed, dict) or not set(PLAN_SCHEMA["required"]) <= set(proposed)
+                or not set(proposed) <= set(PLAN_SCHEMA["properties"])):
+            raise ValueError("Missing or unknown response plan fields")
+        if "operations" in proposed:
+            ops = proposed["operations"]
+            if (not isinstance(ops, list) or not ops or any(op not in REVIEW_OPERATIONS for op in ops)
+                    or len(ops) != len(set(ops))):
+                raise ValueError("Invalid review operations")
         if proposed["intent"] not in INTENTS or proposed["answer_format"] not in FORMATS:
             raise ValueError("Unknown intent or presentation")
         for key, allowed in (("metrics", METRICS), ("evidence", ("records", "knowledge"))):
@@ -237,6 +283,14 @@ def refine_query_plan(plan, proposal, question):
         return plan
     required = set(proposal["evidence"])
     intent = proposal["intent"]
+    if proposal.get("operations"):
+        if "first_action" in proposal["operations"] and re.search(
+                r"no (?:advice|tips|suggestions)|without (?:advice|tips)|不要建议|不用建议|只分析", question, re.I):
+            raise ValueError("User declined advice")
+        if "records" not in required or intent not in {"advice", "interpretation"}:
+            raise ValueError("A personal review requires records and interpretation")
+        if {"priority", "first_action"}.intersection(proposal["operations"]) and "knowledge" not in required:
+            raise ValueError("A priority or action requires evidence")
     if plan.wants_analysis and plan.task in {"records", "combined"} and intent == "lookup":
         raise ValueError("An explicit analysis request must retain an interpretation, not become a fact-only lookup")
     if "records" in required and (plan.knowledge_only or (plan.task == "health" and not plan.period and not plan.followup and not re.search(r"我|所选|这周|本周|上周|\bmy\b|\bselected\b|p0[1-5]", question, re.I))):

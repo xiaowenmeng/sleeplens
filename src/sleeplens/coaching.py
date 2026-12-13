@@ -514,6 +514,8 @@ class Coach:
                 options.extend(actions)
         priorities = {"short": ["protect", "stop_time"], "broken": ["get_up", "wind_down"],
                       "timing": ["wake_time", "stop_time"], "steady": ["wind_down", "phone"]}
+        if goal.operation == "first_action" and focus == "short" and sum(bool(r.get("sleep_onset")) for r in rows) >= 3:
+            options.append("wind_down")
         options.extend(priorities[focus])
         options.extend(["wind_down", "phone", "todo", "wake_time", "daylight", "shower", "stop_time",
                         "get_up", "protect", "move", "nap"])

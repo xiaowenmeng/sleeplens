@@ -142,3 +142,88 @@ def test_fatigue_uses_matching_nights_without_claiming_a_cause(ask):
     answer = ask("Why do I still feel tired after sleeping for eight hours?")
     assert len(answer["insight"]["matching_dates"]) == 5
     assert "8 hours" in answer["answer"] and "H1:Quality" in answer["answer"]
+
+
+@pytest.mark.parametrize("question", [
+    "What patterns can you identify in my sleep, and what should I change first?",
+    "Which habits should I adjust first? Look for recurring patterns in my sleep.",
+    "请分析一下我的睡眠规律，我该先改什么？",
+])
+def test_review_answers_each_part_before_completing(monkeypatch, question):
+    for module in ("agent.berlin_today", "analysis.berlin_today", "display_data.display_end_date"):
+        monkeypatch.setattr(f"sleeplens.{module}", lambda: date(2026, 12, 13))
+    selected = dict(WEEK, start_date="2026-12-07", end_date="2026-12-13", compare_previous=True)
+    result = ChatSession(NoModel()).ask(question, selected_query=selected)
+    assert result["status"] == "answered" and not result.get("verified_record_facts")
+    assert not result["citation_check"]["unavailable"]
+    required = ["patterns", "priority", "first_action"]
+    assert result["response_plan"]["operations"] == required
+    assert result["answer_validation"]["completed"] == required
+    assert result["response_plan"]["outcome"] == "complete"
+    timing = result["insight"]["patterns"]["timing"]
+    assert (timing["before_midnight"], timing["from_midnight"], timing["difference_min"]) == (5, 2, -94)
+    assert result["insight"]["patterns"]["peak_awake"]["minutes"] == 49
+    assert len(result["insight"]["first_action"]["actions"]) == 1
+    assert "94" in result["answer"] and "22:40" in result["answer"]
+
+
+def test_pattern_description_does_not_imply_permission_for_advice(ask):
+    result = ask("What patterns do you see in my sleep?")
+    assert result["answer_validation"]["completed"] == ["patterns"]
+    assert "first_action" not in result["insight"]
+
+
+def test_patterns_and_action_count_both_survive(ask):
+    result = ask("Find patterns in my sleep and give me two practical suggestions.")
+    assert result["answer_validation"]["completed"] == ["patterns", "priority", "actions"]
+    assert len(result["insight"]["actions"]["actions"]) == 2
+
+
+def test_pattern_evidence_changes_with_data_and_counts_missing_values():
+    from sleeplens.sleep_review import patterns
+    rows = [dict(sleep_onset="2026-11-20T" + clock, sleep_min=duration)
+            for clock, duration in [("22:10", 360), ("23:15", 380), ("00:45", 410), ("01:30", 470)]]
+    rows.append(dict(sleep_min=420))
+    text, data = patterns(rows, False)
+    assert "70 minutes more" in text
+    assert data["timing"]["from_midnight"] == data["timing"]["before_midnight"] == 2
+    for row in rows:
+        row.pop("sleep_onset", None)
+    _, data = patterns(rows, False)
+    assert "timing" not in data and data["median_min"] == 410
+
+
+def test_short_sample_does_not_get_full_credit(ask):
+    result = ask("What sleep patterns did I have last night, and what should I change first?")
+    assert result["response_plan"]["outcome"] == "partial"
+    assert "patterns" in result["answer_validation"]["missing_operations"]
+    assert "midnight" not in result["answer"]
+
+
+def test_model_can_request_multiple_operations_without_matching_the_heuristic():
+    import json
+    from types import SimpleNamespace
+    from openai.types.chat import ChatCompletionMessage
+
+    class Planner:
+        def complete(self, *args, **kwargs):
+            response_plan = dict(intent="advice", metrics=[], evidence=["records", "knowledge"],
+                                 answer_format="advice", operations=["patterns", "first_action"])
+            call = {"id": "review", "type": "function", "function": {"name": "analyze_sleep",
+                    "arguments": json.dumps(dict(WEEK, response_plan=response_plan))}}
+            message = ChatCompletionMessage(role="assistant", tool_calls=[call])
+            return SimpleNamespace(model="offline", usage=None,
+                                   choices=[SimpleNamespace(message=message, finish_reason="tool_calls")])
+
+    result = ChatSession(Planner()).ask("What do my nights tell you about me? Where would you begin?",
+                                        selected_query=WEEK)
+    assert result["response_plan"]["source"] == "model_tool_plan"
+    assert result["answer_validation"]["completed"] == ["patterns", "priority", "first_action"]
+
+
+def test_planner_rejects_unsupported_operations():
+    from sleeplens.response_planning import unpack_arguments
+    for ops in ([], ["patterns", "patterns"], ["diagnose"], "first_action"):
+        with pytest.raises(ValueError):
+            unpack_arguments(dict(response_plan=dict(intent="advice", metrics=[], evidence=["records", "knowledge"],
+                                                      answer_format="advice", operations=ops)))
